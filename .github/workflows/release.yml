@@ -1,43 +1,72 @@
-name: Test and release
+name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v0.5.2', 'v0.5.2-*']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Install test dependencies
-        run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-paramiko libegl1 libgl1 libgl1-mesa-dri
-      - name: Core and syntax checks
+      - name: Install C build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev xvfb xauth
+      - run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j 2
+      - run: ctest --test-dir build --output-on-failure
+      - name: Graphical smoke test
+        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/fsv-ng --smoke-test native
+      - name: Package Linux
         run: |
-          /usr/bin/python3 -m unittest discover -s tests -v
-          /usr/bin/python3 -m compileall -q fsvng tests
-          for script in install.sh run.sh uninstall.sh publish-github.sh; do bash -n "$script"; done
-      - name: Shader checks
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-          EGL_PLATFORM: surfaceless
-        run: /usr/bin/python3 tests/check_shaders.py
+          cmake --install build --prefix package
+          install -m 755 native/install-native.sh native/uninstall-native.sh package/
+          find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
+          ldd package/fsv-ng
+          tar -czf fsv-ng-0.5.2-linux-x64.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux
+          path: fsv-ng-0.5.2-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - name: Install static SSH library
+        shell: pwsh
+        run: |
+          git -C "$env:VCPKG_INSTALLATION_ROOT" rev-parse HEAD
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install "libssh2[openssl]:x64-windows-static"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" list
+      - name: Configure
+        shell: pwsh
+        run: cmake -S native -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows
+        shell: pwsh
+        run: |
+          cmake --install build --config Release --prefix package
+          $installed = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/share"
+          Get-ChildItem $installed -Directory | ForEach-Object {
+            $notice = Join-Path $_.FullName "copyright"
+            if (Test-Path $notice) { Copy-Item $notice "package/licenses/$($_.Name).txt" }
+          }
+          Get-ChildItem build/_deps/raylib-src/src/external -Recurse -File | Where-Object { $_.Name -match 'license|copying' } | ForEach-Object {
+            $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
+            Copy-Item $_.FullName "package/licenses/raylib-$name"
+          }
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.5.2-windows-x64.zip
+      - uses: actions/upload-artifact@v4
         with:
-          python-version: '3.12'
-          architecture: x64
-      - run: python -m pip install -r requirements-windows.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python -m compileall -q fsvng tests windows_entry.py
-      - run: python -m fsvng --version
-      - name: Test imports
-        run: python -c "from PyQt6.QtOpenGLWidgets import QOpenGLWidget; from PyQt6.QtMultimediaWidgets import QVideoWidget; import moderngl, paramiko"
+          name: native-windows
+          path: fsv-ng-0.5.2-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -46,32 +75,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
-      - name: Package tagged source
-        shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: dist
+      - name: Source and checksums
         run: |
-          set -euo pipefail
-          version=$(python3 -c 'from fsvng import __version__; print(__version__)')
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$GITHUB_REF_NAME" == "v$version" ]]; fi
-          echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
-          name="fsv-ng-$version"
-          mkdir -p dist
-          git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
-          git archive --format=zip --prefix="$name-windows-x64/" -o "dist/$name-windows-x64.zip" HEAD
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" && sha256sum "$name-windows-x64.zip" > "$name-windows-x64.zip.sha256")
-      - name: Publish GitHub release
+          git archive --format=tar.gz --prefix=fsv-ng-0.5.2-source/ -o dist/fsv-ng-0.5.2-source.tar.gz HEAD
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
+      - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          tag="$RELEASE_TAG"
+          tag=v0.5.2
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; not overwriting published assets."
-            exit 0
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Release already exists; will not overwrite."
+          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
-            [[ "$(git rev-list -n1 "$tag")" == "$GITHUB_SHA" ]] || { echo "Existing tag points to another commit"; exit 1; }
-            gh release create "$tag" dist/* --verify-tag --title "FSV-NG $tag" --generate-notes
+            test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.5.2 (native preview)" --notes "First native C release. No Python required. See README for feature limitations and platform requirements."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "FSV-NG $tag" --generate-notes
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.5.2 (native preview)" --notes "First native C release. No Python required. See README for feature limitations and platform requirements."
           fi

@@ -1,3 +1,10 @@
+## 0.5.2 (native preview)
+
+- Shared C11 implementation using raylib and libssh2; no Python runtime.
+- Native Linux and Windows x64 binary release pipeline; Linux smoke test and both-platform core tests.
+- Native MapV/TreeV, size heights, movement, minimap, background scanning, SFTP browsing, polling, local text preview.
+- Feature parity is incomplete; retain legacy source for reference.
+
 ## 0.5.1
 
 - GPL-3.0-only licensing, upstream attribution and contribution/security documentation.

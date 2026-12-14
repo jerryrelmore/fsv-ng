@@ -1,0 +1,21 @@
+#include "core.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#ifdef _WIN32
+#include <direct.h>
+#define MKDIR(p) _mkdir(p)
+#define RMDIR(p) _rmdir(p)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define MKDIR(p) mkdir(p,0700)
+#define RMDIR(p) rmdir(p)
+#endif
+#define CHECK(x) do { if(!(x)){fprintf(stderr,"Failed line %d: %s\n",__LINE__,#x);return 1;} } while(0)
+int main(void){CHECK(init_core());Remote r;CHECK(parse_remote("sftp://alice@[::1]:2222/a b",&r));CHECK(r.port==2222&&!strcmp(r.host,"::1")&&!strcmp(r.path,"/a b"));CHECK(!parse_remote("sftp://alice:secret@host/x",&r));CHECK(!parse_remote("sftp://alice@host:99999/x",&r));char p[PATH_CAP];CHECK(parent_path("sftp://alice@host/a",p,sizeof p)&&!strcmp(p,"sftp://alice@host/"));CHECK(!parent_path("sftp://alice@host/",p,sizeof p));CHECK(height(1048576,FILE_NODE,0)>height(100,FILE_NODE,0));CHECK(height(0,FILE_NODE,0)>0);CHECK(height(1048576,F_DIR,0)<1);
+CHECK(MKDIR("fsv-test-dir")==0);CHECK(MKDIR("fsv-test-dir/sub")==0);FILE*f=fopen("fsv-test-dir/sub/file.txt","wb");CHECK(f);fputs("hello",f);fclose(f);f=fopen("fsv-test-dir/a.txt","wb");CHECK(f);fputs("123",f);fclose(f);
+Scan*s=scan_path("fsv-test-dir",100);CHECK(s&&s->count==4&&s->nodes[0].size==8&&!s->partial);Block b[32];CHECK(make_layout(s,b,32,3,0,0)==4);CHECK(make_layout(s,b,32,3,1,0)==4);for(int i=0;i<4;i++)CHECK(b[i].w>0&&b[i].h>0&&b[i].d>0);scan_free(s);
+s=scan_path("fsv-test-dir",2);CHECK(s&&s->count==2&&s->partial);scan_free(s);char txt[32],err[128];CHECK(read_text("fsv-test-dir/sub/file.txt",txt,sizeof txt,err,sizeof err)&&!strcmp(txt,"hello"));CHECK(!read_text("fsv-test-dir/sub",txt,sizeof txt,err,sizeof err));
+Job*j=job_start("fsv-test-dir",100);CHECK(j);s=job_take(j);CHECK(s&&s->count==4);scan_free(s);remove("fsv-test-dir/sub/file.txt");remove("fsv-test-dir/a.txt");RMDIR("fsv-test-dir/sub");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}
