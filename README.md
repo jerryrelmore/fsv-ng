@@ -1,6 +1,6 @@
-# FSV-NG 0.5.2 — native preview
+# FSV-NG 0.5.3 — native preview
 
-An independent GPL-3.0-only 3D filesystem explorer inspired by Daniel Richard G.'s fsv. This is the first shared C11 implementation for Windows and Linux, using raylib/OpenGL and libssh2. No Python, Python virtual environment, or PyInstaller is required to run the native application.
+An independent GPL-3.0-only 3D filesystem explorer inspired by Daniel Richard G.'s fsv. This is the corrective release of the shared C11 implementation for Windows and Linux, using raylib/OpenGL and libssh2. No Python, Python virtual environment, or PyInstaller is required to run the native application.
 
 ## Install
 
@@ -14,9 +14,9 @@ Visit [GitHub Releases](https://github.com/jerryrelmore/fsv-ng/releases). The na
 
 Type a local directory or `sftp://username@192.168.1.50/data` into the location field and press Enter or Go. SSH key authentication and an already verified host in your user's OpenSSH known_hosts are required. No password prompts, remote writes or shell execution. Remote scanning may be slow; start with a small directory. SSH paths are literal, not percent-decoded.
 
-MapV/TreeV, size-dependent heights, directory tree navigation, selection, bounded scanning, polling every 30 seconds (toggle Live), background text previews for local and remote regular files, local default-app opening with confirmation, and first-person movement are available. Click a block or directory row, then Enter directory or Text preview. V cycles Orbit/Walk/Fly; F fits; L toggles mouse-look; WASD moves; Space/Q fly vertically; E targets a block. Drag to orbit, right-drag to pan or look, wheel zooms or changes speed. Minimap click relocates the view. Directory totals are logical bytes and may be partial. The renderer caps visible blocks at 1,800 and scan entries at 50,000.
+MapV/TreeV, size-dependent heights, directory tree navigation, selection, bounded scanning, polling every 30 seconds (toggle Live), background text and image previews for local and remote regular files, local default-app opening with confirmation, and first-person movement are available. Click a block or directory row, then Enter directory or Text preview. V cycles Orbit/Walk/Fly; F fits; L toggles mouse-look; WASD moves; Space/Q fly vertically; E targets a block. Drag to orbit, right-drag to pan or look, wheel zooms or changes speed. Minimap click relocates the view. Directory totals are logical bytes and may be partial. The renderer caps visible blocks at 1,800 and scan entries at 50,000.
 
-This preview is not yet a feature-complete replacement for the 0.5.1 Python edition: embedded image/audio/video, animated changes, inotify, GPU instancing, real shadow mapping, and the activity log remain to be ported. Live refresh is snapshot polling rather than per-file events. The old source remains in the repository for reference, but it is not required by native binaries.
+This preview is not yet a feature-complete replacement for the 0.5.1 Python edition: embedded audio/video, animated geometry changes and native event monitoring remain to be ported. Rendering now uses a single GPU-batched mesh rather than one draw per block; directional lighting, cached shadow maps, haze, system fonts, collision-aware labels, sorting, image previews and an activity panel are restored. PNG, JPEG and BMP previews are limited to 16 MiB and 24 megapixels, including remote images. The activity panel reports snapshot changes; incomplete scans suppress unconfirmed additions/deletions. Live refresh is snapshot polling rather than per-file events. The old source remains in the repository for reference, but it is not required by native binaries.
 
 ## Build from source (Linux)
 

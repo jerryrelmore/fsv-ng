@@ -25,6 +25,8 @@ int job_ready(Job*);
 Scan *job_take(Job*);
 Job *preview_start(const char*);
 int preview_take(Job*,char*,size_t);
+Job *image_start(const char*);
+unsigned char *image_take(Job*,int*,char*,size_t);
 int read_text(const char*,char*,size_t,char*,size_t);
 int open_local(const char*);
 void size_text(uint64_t,char*,size_t);

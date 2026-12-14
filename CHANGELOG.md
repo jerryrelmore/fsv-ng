@@ -1,3 +1,11 @@
+## 0.5.3 (native corrective preview)
+
+- Restore desktop TrueType typography, spacing, sorted columns, double-click navigation, smoother orbit, and view controls.
+- Batched GPU mesh, directional lighting, cached PCF shadow map, fog, readable occlusion-aware labels and taller file blocks.
+- Local/remote bounded PNG/JPEG/BMP previews and snapshot activity log.
+- Linux graphical smoke test verifies font and shader initialization and uploads a screenshot.
+- Embedded audio/video, animation of filesystem changes and event-driven monitoring remain pending.
+
 ## 0.5.2 (native preview)
 
 - Shared C11 implementation using raylib and libssh2; no Python runtime.
