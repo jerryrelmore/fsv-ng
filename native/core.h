@@ -1,0 +1,29 @@
+#ifndef FSV_CORE_H
+#define FSV_CORE_H
+#include <stddef.h>
+#include <stdint.h>
+#define PATH_CAP 4096
+#define SCAN_CAP 50000
+typedef enum {F_DIR,FILE_NODE,LINK,OTHER} Kind;
+typedef struct {char *name,*path;uint64_t size,mtime;int parent,first,last,next,depth,partial;Kind kind;} Node;
+typedef struct {Node *nodes;int count,cap,partial;char root[PATH_CAP],error[256];} Scan;
+typedef struct {char user[256],host[256],path[PATH_CAP];unsigned port;} Remote;
+typedef struct {float x,y,z,w,h,d;int node;} Block;
+typedef struct Job Job;
+int init_core(void);
+void close_core(void);
+const char *home_path(void);
+int parse_remote(const char*,Remote*);
+int parent_path(const char*,char*,size_t);
+Scan *scan_path(const char*,int);
+void scan_free(Scan*);
+int find_node(Scan*,const char*);
+float height(uint64_t,Kind,int);
+int make_layout(Scan*,Block*,int,int,int,int);
+Job *job_start(const char*,int);
+int job_ready(Job*);
+Scan *job_take(Job*);
+int read_text(const char*,char*,size_t,char*,size_t);
+int open_local(const char*);
+void size_text(uint64_t,char*,size_t);
+#endif
