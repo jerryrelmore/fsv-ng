@@ -19,4 +19,10 @@ CHECK(MKDIR("fsv-test-dir")==0);CHECK(MKDIR("fsv-test-dir/sub")==0);FILE*f=fopen
 Scan*s=scan_path("fsv-test-dir",100);CHECK(s&&s->count==4&&s->nodes[0].size==8&&!s->partial);Block b[32];CHECK(make_layout(s,b,32,3,0,0)==4);CHECK(make_layout(s,b,32,3,1,0)==4);for(int i=0;i<4;i++)CHECK(b[i].w>0&&b[i].h>0&&b[i].d>0);scan_free(s);
 s=scan_path("fsv-test-dir",2);CHECK(s&&s->count==2&&s->partial);scan_free(s);char txt[32],err[128];CHECK(read_text("fsv-test-dir/sub/file.txt",txt,sizeof txt,err,sizeof err)&&!strcmp(txt,"hello"));CHECK(!read_text("fsv-test-dir/sub",txt,sizeof txt,err,sizeof err));
 int n=0;Job*ij=image_start("fsv-test-dir/sub/file.txt");CHECK(ij);unsigned char *bytes=image_take(ij,&n,err,sizeof err);CHECK(bytes&&n==5&&!memcmp(bytes,"hello",5));free(bytes);
+CHECK(file_operation(OP_CREATE,"fsv-test-dir/new.txt",NULL,FILE_NODE,err,sizeof err));CHECK(!file_operation(OP_CREATE,"fsv-test-dir/new.txt",NULL,FILE_NODE,err,sizeof err));
+CHECK(file_operation(OP_COPY,"fsv-test-dir/a.txt","fsv-test-dir/copy.txt",FILE_NODE,err,sizeof err));CHECK(!file_operation(OP_COPY,"fsv-test-dir/a.txt","fsv-test-dir/copy.txt",FILE_NODE,err,sizeof err));
+CHECK(read_text("fsv-test-dir/copy.txt",txt,sizeof txt,err,sizeof err)&&!strcmp(txt,"123"));
+CHECK(file_operation(OP_RENAME,"fsv-test-dir/copy.txt","fsv-test-dir/moved.txt",FILE_NODE,err,sizeof err));CHECK(!file_operation(OP_RENAME,"fsv-test-dir/moved.txt","fsv-test-dir/a.txt",FILE_NODE,err,sizeof err));
+CHECK(!file_operation(OP_DELETE,"fsv-test-dir/sub",NULL,F_DIR,err,sizeof err));CHECK(file_operation(OP_MKDIR,"fsv-test-dir/empty",NULL,F_DIR,err,sizeof err));CHECK(file_operation(OP_DELETE,"fsv-test-dir/empty",NULL,F_DIR,err,sizeof err));
+CHECK(file_operation(OP_DELETE,"fsv-test-dir/moved.txt",NULL,FILE_NODE,err,sizeof err));CHECK(file_operation(OP_DELETE,"fsv-test-dir/new.txt",NULL,FILE_NODE,err,sizeof err));
 Job*j=job_start("fsv-test-dir",100);CHECK(j);s=job_take(j);CHECK(s&&s->count==4);scan_free(s);remove("fsv-test-dir/sub/file.txt");remove("fsv-test-dir/a.txt");RMDIR("fsv-test-dir/sub");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}

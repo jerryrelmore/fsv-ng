@@ -9,6 +9,7 @@ void renderer_prepare(Camera3D camera);
 void renderer_draw(Camera3D camera);
 int renderer_has_shadow(void);
 void renderer_shadows(int quality);
+void renderer_animation(int enabled);
 int renderer_has_shader(void);
 void renderer_close(void);
 #endif
