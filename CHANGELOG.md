@@ -1,3 +1,9 @@
+## 0.7.3 — centered zoom modifier
+
+- Shift+wheel performs conventional centered zoom in Orbit/Fly without cursor recentering or rotation; cancels unfinished cursor panning.
+- Both Shift keys work, Ctrl retains fine zoom, and walking speed and Shift movement boost are unchanged.
+- Test centered zoom scaling, accumulation, reversibility and minimum distance.
+
 ## 0.7.2 — radial signage and snowflake topology
 
 - One inward-reading, planar roof plaque per radial sector; fixed world-space orientation across all themes and a centered root plaque.

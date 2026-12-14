@@ -28,5 +28,13 @@ int main(void){
  new_eye=nav_dolly(hit,forward,-in);
  CHECK(EQ((hit.x-new_eye.x)/in,forward.x)&&EQ((hit.y-new_eye.y)/in,forward.y)&&EQ((hit.z-new_eye.z)/in,forward.z));
  CHECK(nav_pan_zoom_depth(eye,eye,forward,12,0)>=.08f);
- puts("Camera dolly, fixed-angle pan/zoom and movement speed tests passed.");return 0;
+ // Shift zoom changes distance only, with identical scaling to cursor zoom.
+ float centered=nav_center_zoom(12,1,0);
+ CHECK(centered<12&&nav_center_zoom(12,-1,0)>12);
+ CHECK(EQ(centered,nav_pan_zoom_depth((NavVec){3,4,12},(NavVec){3,4,0},(NavVec){0,0,-1},1,0)));
+ CHECK(EQ(nav_center_zoom(centered,-1,0),12));
+ CHECK(EQ(nav_center_zoom(centered,1,0),nav_center_zoom(12,2,0)));
+ CHECK(nav_center_zoom(12,1,1)>centered);
+ CHECK(nav_center_zoom(.08f,1,0)>=.08f);
+ puts("Camera dolly, centered zoom, fixed-angle pan/zoom and movement speed tests passed.");return 0;
 }
