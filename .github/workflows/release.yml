@@ -2,7 +2,7 @@ name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v0.7.0', 'v0.7.0-*']
+    tags: ['v0.7.1', 'v0.7.1-*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -37,7 +37,7 @@ jobs:
             trap "kill $app 2>/dev/null || true" EXIT
             matched=0
             for i in $(seq 1 100); do
-              if xprop -name "FSV-NG 0.7.0 - native preview" WM_CLASS 2>/dev/null | grep -Eq "WM_CLASS.*,[[:space:]]*\"fsv-ng\"$"; then
+              if xprop -name "FSV-NG 0.7.1 - native preview" WM_CLASS 2>/dev/null | grep -Eq "WM_CLASS.*,[[:space:]]*\"fsv-ng\"$"; then
                 matched=1; break
               fi
               sleep .1
@@ -79,11 +79,11 @@ jobs:
           install -m 755 native/install-native.sh native/uninstall-native.sh package/
           find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
           ldd package/fsv-ng
-          tar -czf fsv-ng-0.7.0-linux-x64.tar.gz -C package .
+          tar -czf fsv-ng-0.7.1-linux-x64.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux
-          path: fsv-ng-0.7.0-linux-x64.tar.gz
+          path: fsv-ng-0.7.1-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
@@ -113,11 +113,11 @@ jobs:
             $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
             Copy-Item $_.FullName "package/licenses/raylib-$name"
           }
-          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.7.0-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.7.1-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: native-windows
-          path: fsv-ng-0.7.0-windows-x64.zip
+          path: fsv-ng-0.7.1-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -133,19 +133,19 @@ jobs:
           path: dist
       - name: Source and checksums
         run: |
-          git archive --format=tar.gz --prefix=fsv-ng-0.7.0-source/ -o dist/fsv-ng-0.7.0-source.tar.gz HEAD
+          git archive --format=tar.gz --prefix=fsv-ng-0.7.1-source/ -o dist/fsv-ng-0.7.1-source.tar.gz HEAD
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
       - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.7.0
+          tag=v0.7.1
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; will not overwrite."
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
-            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.7.0 (native preview)" --notes "Radial treemap, root-to-leaf topology, cursor-centered zoom and native file manager reveal."
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.7.1 (native preview)" --notes "Fixed-angle cursor panning and zooming without automatic camera rotation."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.7.0 (native preview)" --notes "Radial treemap, root-to-leaf topology, cursor-centered zoom and native file manager reveal."
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.7.1 (native preview)" --notes "Fixed-angle cursor panning and zooming without automatic camera rotation."
           fi

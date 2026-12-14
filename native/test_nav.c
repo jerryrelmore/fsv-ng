@@ -11,9 +11,22 @@ int main(void){
  NavVec b=nav_dolly(a,d,-40);CHECK(EQ(b.x,p.x)&&EQ(b.y,p.y)&&EQ(b.z,p.z));
  CHECK(nav_wheel_step(1,0,0)>0);CHECK(nav_wheel_step(1,10,1)<step);
  CHECK(EQ(nav_speed_multiplier(NAV_SPEED_DEFAULT),2.f));CHECK(EQ(nav_speed_multiplier(0),.5f));CHECK(EQ(nav_speed_multiplier(NAV_SPEED_COUNT-1),8.f));CHECK(nav_speed_step(0,-1)==0);CHECK(nav_speed_step(NAV_SPEED_COUNT-1,1)==NAV_SPEED_COUNT-1);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,1)==4);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,-1)==2);
- NavFocus focus=nav_focus((NavVec){3,4,12},(NavVec){3,0,0},1,0);
- CHECK(focus.distance<sqrtf(160.f)&&focus.pitch>0&&EQ(focus.yaw,0));
- NavFocus away=nav_focus((NavVec){3,4,12},(NavVec){3,0,0},-1,0);CHECK(away.distance>sqrtf(160.f));
- CHECK(nav_focus((NavVec){3,4,12},(NavVec){3,0,0},1,1).distance>focus.distance);
- puts("Camera dolly, focus and movement speed tests passed.");return 0;
+ // Same viewing direction for every cursor position at the same axial depth.
+ NavVec eye={3,4,12},forward={0,0,-1},hit={9,8,0};
+ float in=nav_pan_zoom_depth(eye,hit,forward,1,0);
+ float out=nav_pan_zoom_depth(eye,hit,forward,-1,0);
+ CHECK(in<12&&out>12);
+ CHECK(EQ(in,nav_pan_zoom_depth(eye,(NavVec){-8,-2,0},forward,1,0)));
+ CHECK(nav_pan_zoom_depth(eye,hit,forward,1,1)>in);
+ NavVec new_eye=nav_dolly(hit,forward,-in);
+ CHECK(EQ(new_eye.x,hit.x)&&EQ(new_eye.y,hit.y)&&EQ(hit.z-new_eye.z,-in));
+ float again=nav_pan_zoom_depth(new_eye,hit,forward,1,0);
+ CHECK(again<in);
+ // Angled camera: translation retains the original forward vector.
+ forward=nav_forward(.8f,-.45f);hit=nav_dolly(eye,forward,30);
+ in=nav_pan_zoom_depth(eye,hit,forward,1,0);
+ new_eye=nav_dolly(hit,forward,-in);
+ CHECK(EQ((hit.x-new_eye.x)/in,forward.x)&&EQ((hit.y-new_eye.y)/in,forward.y)&&EQ((hit.z-new_eye.z)/in,forward.z));
+ CHECK(nav_pan_zoom_depth(eye,eye,forward,12,0)>=.08f);
+ puts("Camera dolly, fixed-angle pan/zoom and movement speed tests passed.");return 0;
 }

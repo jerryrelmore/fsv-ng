@@ -1,3 +1,8 @@
+## 0.7.1 — fixed-angle cursor zoom
+
+- Replace rotating auto-focus with smoothly eased camera-plane panning and axial zoom. Scroll input never modifies yaw or pitch.
+- Accumulate rapid scroll input against the pending camera position, preserve fine Ctrl+wheel control, and test fixed-angle zoom geometry.
+
 ## 0.7.0 — radial and topology views
 
 - Native source checkout upgrades via `git pull --ff-only` and `./install.sh`; build and test before replacing the installed application.
