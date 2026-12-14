@@ -38,7 +38,7 @@ MapV / TreeV, size-dependent geometry, Orbit/Fly and Walk, shadows, size/type/ag
 
 ## Graphics performance
 
-Use the Graphics toolbar button or P to choose Auto, High (100% scene resolution), Balanced (75% per axis), or Fast (50% per axis, no bloom). The desktop UI remains full resolution. Auto lowers resolution after sustained slow render frames and raises it after sustained fast frames. FPS and active scene resolution are shown in the viewport. Post-processing is cached, minimap geometry is cached, unchanged snapshots are discarded, and parent links and animation matching avoid quadratic searches. High preserves all theme materials; Fast intentionally trades scene sharpness and glow for responsiveness. Idle redraws are capped at 30 FPS; interactive redraws target 60 FPS. Actual performance depends on GPU, driver and scene size.
+Use the Graphics toolbar button or P to choose Auto, High (100% scene resolution), Balanced (75% per axis), or Fast (50% per axis, no bloom). The desktop UI remains full resolution. Auto lowers resolution after sustained slow render frames and raises it after sustained fast frames. FPS and active scene resolution are shown in the viewport. Post-processing is cached, minimap geometry is cached, unchanged snapshots are discarded, and parent links and animation matching avoid quadratic searches. High preserves all theme materials; Fast intentionally trades scene sharpness and glow for responsiveness. Idle redraws are capped at 30 FPS; interactive redraws target 60 FPS. Walking collision tests use a swept-footprint broad phase and skip irrelevant geometry. Actual performance depends on GPU, driver and scene size.
 
 ## Build
 

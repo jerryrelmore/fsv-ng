@@ -35,6 +35,7 @@ jobs:
           for theme in classic grid city cyberpunk; do for layout in mapv treev; do test -s "fsv-native-$theme-$layout.png"; done; done
           for theme in city cyberpunk; do for face in 0 1 2 3; do test -s "fsv-native-$theme-face-$face.png"; done; done
           for theme in classic grid city cyberpunk; do test -s "fsv-native-$theme-no-signs.png"; done
+          for theme in city cyberpunk; do for quality in 1 2; do test -s "fsv-native-$theme-quality-$quality.png"; done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

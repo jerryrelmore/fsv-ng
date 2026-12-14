@@ -23,9 +23,21 @@ WalkPose walk_reconcile(const Block*b,int n,WalkPose p){
  if(blocked(b,n,p.x,p.z,y))return walk_land(b,n,p.x,p.z);
  p.y=y+WALK_EYE;return p;
 }
+/* Broad phase: only geometry intersecting the swept horizontal footprint
+ * can affect this move. Keep the original array if the local buffer fills. */
+static int candidates(const Block*b,int n,WalkPose p,float dx,float dz,Block*out,int cap,int air){
+ float x0=fminf(p.x,p.x+dx)-WALK_RADIUS,x1=fmaxf(p.x,p.x+dx)+WALK_RADIUS;
+ float z0=fminf(p.z,p.z+dz)-WALK_RADIUS,z1=fmaxf(p.z,p.z+dz)+WALK_RADIUS;int k=0;
+ for(int i=0;i<n;i++){const Block*v=b+i;
+ if(v->x+v->w*.5f<x0||v->x-v->w*.5f>x1||v->z+v->d*.5f<z0||v->z-v->d*.5f>z1)continue;
+ if(air&&(top(v)<=p.y-WALK_EYE+EPS||v->y-v->h*.5f>=p.y-EPS))continue;
+ if(k==cap)return -1;out[k++]=*v;
+ }return k;
+}
 WalkPose walk_move(const Block*b,int n,WalkPose p,float dx,float dz){
  if(!isfinite(dx)||!isfinite(dz))return p;
  if(fabsf(dx)+fabsf(dz)<EPS)return p;
+ Block local[128];int k=candidates(b,n,p,dx,dz,local,128,0);if(k>=0){b=local;n=k;}if(!n)return (WalkPose){p.x+dx,WALK_EYE,p.z+dz};
  /* Bound the substep to half the body radius. Test the reachable surface
     before testing body clearance; each axis uses the updated support. */
  int steps=(int)ceilf(hypotf(dx,dz)/(WALK_RADIUS*.5f));if(steps<1)steps=1;
@@ -45,6 +57,7 @@ WalkPose walk_move(const Block*b,int n,WalkPose p,float dx,float dz){
 WalkPose walk_air_move(const Block*b,int n,WalkPose p,float dx,float dz){
  if(!isfinite(dx)||!isfinite(dz))return p;
  if(fabsf(dx)+fabsf(dz)<EPS)return p;
+ Block local[128];int k=candidates(b,n,p,dx,dz,local,128,1);if(k>=0){b=local;n=k;}if(!n)return (WalkPose){p.x+dx,p.y,p.z+dz};
  int steps=(int)ceilf(hypotf(dx,dz)/(WALK_RADIUS*.5f));if(steps<1)steps=1;
  dx/=steps;dz/=steps;float feet=p.y-WALK_EYE;
  for(int i=0;i<steps;i++){
