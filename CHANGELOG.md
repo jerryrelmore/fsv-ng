@@ -1,5 +1,7 @@
 ## 0.7.0 — radial and topology views
 
+- Native source checkout upgrades via `git pull --ff-only` and `./install.sh`; build and test before replacing the installed application.
+
 - Add a faceted, size-weighted radial treemap and a separate root-to-leaf topology view.
 - Four themes on all layouts, radial selection and collision, and sector minimap rendering.
 - Cursor-targeted orbit/fly zoom and recentering, with fine Ctrl+wheel adjustment.
