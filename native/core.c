@@ -215,7 +215,14 @@ int explorer_path(const Scan*s,int id,char*out,size_t cap){
  if(!s||id<0||id>=s->count)return 0;const Node*v=&s->nodes[id];
  if(!v->path||!strncmp(v->path,"sftp://",7))return 0;
  if(v->kind==F_DIR)return cp(out,cap,v->path);
- if(v->kind==FILE_NODE)return parent_path(v->path,out,cap);
+ if(v->kind==FILE_NODE){
+#ifdef _WIN32
+ return parent_path(v->path,out,cap);
+#else
+ const char *slash=strrchr(v->path,'/');if(!slash)return cp(out,cap,".");
+ size_t len=slash==v->path?1:(size_t)(slash-v->path);if(len>=cap)return 0;memcpy(out,v->path,len);out[len]=0;return 1;
+#endif
+ }
  return 0;
 }
 int open_directory(const char*p){
