@@ -1,4 +1,5 @@
 #include "render_scene.h"
+#include "layouts.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <math.h>
@@ -220,14 +221,25 @@ Vector3 v[4]={a,b,c,d};float u[4],t[4],lo=1e30f,hi=-1e30f,top=1e30f,bottom=-1e30
 for(int k=0;k<4;k++){face_axes(n.x,n.y,n.z,v[k].x,v[k].y,v[k].z,&u[k],&t[k]);lo=fminf(lo,u[k]);hi=fmaxf(hi,u[k]);top=fminf(top,t[k]);bottom=fmaxf(bottom,t[k]);}
 int order[]={0,1,2,0,2,3};for(int k=0;k<6;k++){int z=order[k];vert(i,v[z],n,col,(u[z]-lo)/fmaxf(.00001f,hi-lo),(t[z]-top)/fmaxf(.00001f,bottom-top));}}
 static void cube(int *i,const Block*b,Color col){if(theme_id==3&&b->node>=0&&data_scan&&b->node<data_scan->count){col.a=path_color_key(data_scan->nodes[b->node].path);}int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
+if(b->segments){
+ for(int s=0;s<b->segments;s++){PolarPoint q[4];radial_quad(b,s,q);Vector3 low[4],high[4];
+  for(int k=0;k<4;k++){low[k]=(Vector3){q[k].x,y,q[k].z};high[k]=(Vector3){q[k].x,Y,q[k].z};}
+  face(i,high[0],high[3],high[2],high[1],(Vector3){0,1,0},col);
+  face(i,low[0],low[1],low[2],low[3],(Vector3){0,-1,0},col);
+  for(int k=0;k<4;k++){int j=(k+1)%4;Vector3 n=Vector3Normalize((Vector3){q[j].z-q[k].z,0,q[k].x-q[j].x});
+   if((k==0&&s>0)||(k==2&&s+1<b->segments)||(b->inner==0&&k==3))face(i,low[k],low[k],low[k],low[k],n,col);
+   else face(i,low[k],high[k],high[j],low[j],n,col);
+  }
+ }return;
+}
 Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h={x,Y,Z};
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
 face(i,a,e,f,bb,(Vector3){0,0,-1},col);face(i,d,c,g,h,(Vector3){0,0,1},col);
 face(i,a,d,h,e,(Vector3){-1,0,0},col);face(i,bb,f,g,c,(Vector3){1,0,0},col);}
 void renderer_rebuild(const Block*b,int n,SceneColor color,float xmin,float xmax,float zmin,float zmax){revision++;
-int reuse=have_mesh&&mesh.vertexCount==n*36+6;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
+int vertices=6;for(int i=0;i<n;i++)vertices+=36*(b[i].segments?b[i].segments:1);int reuse=have_mesh&&mesh.vertexCount==vertices;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
 center=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};span=fmaxf(12,fmaxf(xmax-xmin,zmax-zmin));float max_y=0;for(int i=0;i<n;i++)max_y=fmaxf(max_y,b[i].y+b[i].h/2);span=fmaxf(span,max_y*1.5f);center.y=max_y*.25f;
-if(!reuse){mesh.vertexCount=n*36+6;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);mesh.texcoords=MemAlloc(mesh.vertexCount*2*sizeof(float));}
+if(!reuse){mesh.vertexCount=vertices;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);mesh.texcoords=MemAlloc(mesh.vertexCount*2*sizeof(float));}
 if(!mesh.vertices||!mesh.normals||!mesh.colors||!mesh.texcoords){if(mesh.vertices)MemFree(mesh.vertices);if(mesh.normals)MemFree(mesh.normals);if(mesh.colors)MemFree(mesh.colors);if(mesh.texcoords)MemFree(mesh.texcoords);memset(&mesh,0,sizeof mesh);return;}
 int at=0;tile_u=-2;tile_v=0;float r=span*.67f,y=-.025f;face(&at,(Vector3){center.x-r,y,center.z-r},(Vector3){center.x-r,y,center.z+r},(Vector3){center.x+r,y,center.z+r},(Vector3){center.x+r,y,center.z-r},(Vector3){0,1,0},(Color){41,52,66,255});
 for(int i=0;i<n;i++)cube(&at,&b[i],color(b[i].node));if(reuse){UpdateMeshBuffer(mesh,0,mesh.vertices,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,1,mesh.texcoords,mesh.vertexCount*2*sizeof(float),0);UpdateMeshBuffer(mesh,2,mesh.normals,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,3,mesh.colors,mesh.vertexCount*4,0);}else UploadMesh(&mesh,true);have_mesh=1;shadow_dirty=1;}

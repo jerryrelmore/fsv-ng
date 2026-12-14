@@ -1,3 +1,11 @@
+## 0.7.0 — radial and topology views
+
+- Add a faceted, size-weighted radial treemap and a separate root-to-leaf topology view.
+- Four themes on all layouts, radial selection and collision, and sector minimap rendering.
+- Cursor-targeted orbit/fly zoom and recentering, with fine Ctrl+wheel adjustment.
+- Double-click reveals local files and directories in the OS file manager; explicit in-app navigation and previews remain.
+- Add layout, focus and native explorer path regression tests and eight new visual smoke captures.
+
 ## 0.6.9 — movement speed and legend
 
 - Double default keyboard movement and altitude speed; seven adjustable presets shared by Walk and Orbit/Fly.

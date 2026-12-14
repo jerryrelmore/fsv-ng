@@ -1,4 +1,4 @@
-# FSV-NG 0.6.9 — native preview
+# FSV-NG 0.7.0 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -63,3 +63,11 @@ The X11/XWayland window class and desktop launcher both use the stable identity 
 WASD and Space/Q default to twice the v0.6.8 keyboard speed in both Orbit/Fly and Walk. Use `[` and `]` or the minus/plus buttons beside Speed to select 0.5x, 1x, 1.5x, 2x, 3x, 4x or 8x. Clicking the speed value cycles the presets. Shift still triples the selected speed temporarily. In Walk mode the wheel changes speed; in Orbit/Fly the wheel still travels along the viewing direction. The setting is shared between modes for the current session.
 
 The Legend (K) button and K key toggle a compact color legend. It updates with Type, Size and Age coloring and identifies selection and snapshot-change colors. The legend describes the underlying list/minimap colors; neon shaders stylize them, and Cyberpunk's building accents are path-derived rather than type or size indicators. The Activity panel and legend share the right overlay region and replace one another.
+
+### Additional visualizations and navigation (0.7.0)
+
+Radial is a 3D sunburst treemap: the root is at the center, successive levels occupy concentric rings, and angular widths reflect observed cumulative logical sizes with a small minimum-share allowance. Topology is a separate parent-to-child graph with one node per displayed entry, root first and connected branches extending to the deepest scanned leaves. It ignores the MapV/TreeV/Radial depth setting and displays up to the existing 1,800-node render cap; a large scan may therefore have omitted leaves. All four layouts support Classic, Neon Grid, Data City and Cyberpunk. Radial uses faceted sectors and collision-aware walking; live changes update immediately rather than interpolating sector shapes.
+
+In Orbit/Fly, point at a surface and scroll to recenter the camera on that point and zoom toward or away from it. Ctrl+wheel gives smaller steps; over empty space the ground or focal plane is used. Walk retains its wheel speed control. WASD remains unrestricted in Orbit/Fly.
+
+Double-click a local directory or file in the scene or list to open that directory or the file's containing directory in the native OS file manager (xdg-open on Linux, ShellExecute on Windows). Single click selects; Enter directory / Preview file and E retain in-app behavior. Remote SFTP double-click uses the in-app browser or preview, since the OS may not have the same SFTP connection. Symbolic links and special files are not revealed automatically.
