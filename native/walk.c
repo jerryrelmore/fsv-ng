@@ -39,3 +39,32 @@ WalkPose walk_move(const Block*b,int n,WalkPose p,float dx,float dz){
   }
  }return p;
 }
+
+/* Elevated walking preserves the chosen absolute height. Horizontal motion
+ * still collides with taller structures; descending stops on the first roof. */
+WalkPose walk_air_move(const Block*b,int n,WalkPose p,float dx,float dz){
+ if(!isfinite(dx)||!isfinite(dz))return p;
+ if(fabsf(dx)+fabsf(dz)<EPS)return p;
+ int steps=(int)ceilf(hypotf(dx,dz)/(WALK_RADIUS*.5f));if(steps<1)steps=1;
+ dx/=steps;dz/=steps;float feet=p.y-WALK_EYE;
+ for(int i=0;i<steps;i++){
+  if(!blocked(b,n,p.x+dx,p.z,feet))p.x+=dx;
+  if(!blocked(b,n,p.x,p.z+dz,feet))p.z+=dz;
+ }return p;
+}
+WalkPose walk_altitude(const Block*b,int n,WalkPose p,float dy){
+ if(!isfinite(dy)||fabsf(dy)<EPS)return p;
+ float feet=p.y-WALK_EYE;
+ if(dy<0){float floor=support(b,n,p.x,p.z,feet);p.y=fmaxf(floor+WALK_EYE,p.y+dy);}
+ else{
+  // Climb vertically past open sky, but do not cross a solid overhang.
+  float end=p.y+dy;for(int i=0;i<n;i++)if(near(b+i,p.x,p.z)){
+   float bottom=b[i].y-b[i].h*.5f;if(bottom>=p.y-EPS&&bottom<end)end=bottom;
+  }p.y=fmaxf(p.y,end);
+ }return p;
+}
+WalkPose walk_air_reconcile(const Block*b,int n,WalkPose p){
+ if(p.y<WALK_EYE)p.y=WALK_EYE;
+ if(!walk_clear(b,n,p))return walk_land(b,n,p.x,p.z);
+ return p;
+}

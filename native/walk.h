@@ -10,5 +10,8 @@ typedef struct {float x,y,z;} WalkPose;
 WalkPose walk_land(const Block *blocks,int count,float x,float z);
 WalkPose walk_reconcile(const Block *blocks,int count,WalkPose p);
 WalkPose walk_move(const Block *blocks,int count,WalkPose p,float dx,float dz);
+WalkPose walk_air_move(const Block *blocks,int count,WalkPose p,float dx,float dz);
+WalkPose walk_altitude(const Block *blocks,int count,WalkPose p,float dy);
+WalkPose walk_air_reconcile(const Block *blocks,int count,WalkPose p);
 int walk_clear(const Block *blocks,int count,WalkPose p);
 #endif

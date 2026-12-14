@@ -5,6 +5,7 @@
 #include "image_preview.h"
 #include "watch.h"
 #include "walk.h"
+#include "nav.h"
 #include "media.h"
 #include <time.h>
 #include <ctype.h>
@@ -19,7 +20,7 @@
 static Block blocks[MAX_BLOCKS];static int count,depth=2,tree,uniform,selected=-1,mode,live=1,scan_limit=50000;
 static Scan *scene;static Job *job,*preview_job;static char open_path[PATH_CAP];static int ui_locked,modal_open_frame;static char location[PATH_CAP],current[PATH_CAP],pending[PATH_CAP],notice[512],history[12][PATH_CAP];
 static int hist,refreshing,editing,scroll,preview,preview_scroll,confirm_open,captured;
-static int theme_id;static const char *theme_names[]={"Classic","Neon Grid","Data City","Cyberpunk"};
+static int theme_id,walk_elevated;static const char *theme_names[]={"Classic","Neon Grid","Data City","Cyberpunk"};
 static const char *theme_keys[]={"classic","grid","city","cyberpunk"};
 static int image_pending,media_pending,media_confirm,manage,manage_confirm,animate=1,show_signs=1,show_grid=1,show_map=1,shadow_level=2,color_mode,sort_mode=1,sort_desc=1;
 static int *rows_list,rows_count;static double last_click;static int last_clicked=-1;static Vector2 click_start;
@@ -90,9 +91,9 @@ static int cmp_rows(const void *a,const void *b){int i=*(const int*)a,j=*(const 
 static void sort_rows(void){free(rows_list);rows_list=NULL;rows_count=0;if(!scene||!scene->count)return;rows_list=malloc((size_t)scene->count*sizeof(int));if(!rows_list)return;for(int i=scene->nodes[0].first;i>=0;i=scene->nodes[i].next)rows_list[rows_count++]=i;qsort(rows_list,rows_count,sizeof(int),cmp_rows);}
 static void close_preview(void){preview=0;media_confirm=0;media_close();if(image_tex.id){UnloadTexture(image_tex);image_tex=(Texture2D){0};}image_zoom=1;}
 static void bounds(void){xmin=zmin=1e30f;xmax=zmax=-1e30f;for(int i=0;i<count;i++){Block*b=&blocks[i];xmin=fminf(xmin,b->x-b->w/2);xmax=fmaxf(xmax,b->x+b->w/2);zmin=fminf(zmin,b->z-b->d/2);zmax=fmaxf(zmax,b->z+b->d/2);}if(!count){xmin=zmin=-10;xmax=zmax=10;}scene_span=fmaxf(10,fmaxf(xmax-xmin,zmax-zmin));}
-static void fit(void){target_goal=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};dist_goal=scene_span*1.6f;yaw_goal=.8f;pitch_goal=.65f;mode=0;if(captured){EnableCursor();captured=0;}}
+static void fit(void){target_goal=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};dist_goal=scene_span*1.6f;yaw_goal=.8f;pitch_goal=.65f;mode=0;walk_elevated=0;if(captured){EnableCursor();captured=0;}}
 static void apply_walk_pose(WalkPose p){eye=(Vector3){p.x,p.y,p.z};}
-static void rebuild(int frame){anim_count=0;renderer_animation(0);count=make_layout(scene,blocks,MAX_BLOCKS,depth,tree,uniform);bounds();if(mode==1&&!frame)apply_walk_pose(walk_reconcile(blocks,count,(WalkPose){eye.x,eye.y,eye.z}));renderer_data(scene,blocks,count,building_font());if(scene)renderer_rebuild(blocks,count,base_color,xmin,xmax,zmin,zmax);if(frame){fit();target=target_goal;dist=dist_goal;yaw=yaw_goal;pitch=pitch_goal;}}
+static void rebuild(int frame){anim_count=0;renderer_animation(0);count=make_layout(scene,blocks,MAX_BLOCKS,depth,tree,uniform);bounds();if(mode==1&&!frame)apply_walk_pose(walk_elevated?walk_air_reconcile(blocks,count,(WalkPose){eye.x,eye.y,eye.z}):walk_reconcile(blocks,count,(WalkPose){eye.x,eye.y,eye.z}));renderer_data(scene,blocks,count,building_font());if(scene)renderer_rebuild(blocks,count,base_color,xmin,xmax,zmin,zmax);if(frame){fit();target=target_goal;dist=dist_goal;yaw=yaw_goal;pitch=pitch_goal;}}
 static void set_theme(int id,int save){if(id<0||id>3)return;theme_id=id;
 if(id==0){bg=(Color){15,22,32,255};panel=(Color){24,35,49,255};muted=(Color){154,177,194,255};accent=(Color){65,188,229,255};}
 else if(id==1){bg=(Color){1,7,14,255};panel=(Color){8,24,37,255};muted=(Color){138,192,208,255};accent=(Color){43,220,255,255};}
@@ -123,37 +124,105 @@ if(changes>8)log_event(TextFormat("... %d additional changes",changes-8));}recen
 Scan*old_scene=scene;Block before[MAX_BLOCKS];int before_n=count;int can_animate=refreshing&&scene&&!strcmp(current,pending)&&!anim_count;if(can_animate)memcpy(before,blocks,(size_t)count*sizeof(Block));scene=s;sort_rows();last_clicked=-1;selected=*old?find_node(scene,old):-1;snprintf(current,sizeof current,"%s",pending);if(!editing)snprintf(location,sizeof location,"%s",current);rebuild(!refreshing);if(can_animate)transition(old_scene,before,before_n);scan_free(old_scene);if(watch_changed()&&live)watch_due=GetTime()+.7;watch_set(scene);if(!refreshing){scroll=0;close_preview();activity_count=0;}snprintf(slots[slot_active],PATH_CAP,"%s",current);snprintf(notice,sizeof notice,"%s%d entries, %s%s",refreshing?"Refreshed: ":"",s->count,s->partial?"partial scan (limits or inaccessible paths)":"complete scan",refreshing&&(prev!=s->count||bytes!=s->nodes[0].size)?" (changes detected)":"");}else{msg(s&&*s->error?s->error:"Scan failed.");scan_free(s);}next_scan=GetTime()+30;}}
 static void preview_media_start(void){media_confirm=0;media_pending=1;preview_job=media_start(media_path);if(!preview_job){media_pending=0;snprintf(text,sizeof text,"Could not start media preview.");}}
 static void enter_node(void){if(captured){EnableCursor();captured=0;}if(!scene||selected<0||selected>=scene->count)return;Node*n=&scene->nodes[selected];if(n->kind==F_DIR)start(n->path,0,1);else if(n->kind==FILE_NODE){if(preview_job){msg("A preview read is already running.");return;}close_preview();preview=1;preview_scroll=0;snprintf(text,sizeof text,"Loading bounded preview...");if(media_kind(n->path)){snprintf(media_path,sizeof media_path,"%s",n->path);if(!strncmp(n->path,"sftp://",7)){media_confirm=1;snprintf(text,sizeof text,"Preview downloads up to 64 MiB into memory.");}else preview_media_start();return;}image_pending=image_extension(n->path);preview_job=image_pending?image_start(n->path):preview_start(n->path);if(!preview_job)snprintf(text,sizeof text,"Could not start preview.");}else msg("Links and special files are not opened.");}
+static Vector3 direction(void){NavVec d=nav_forward(flyyaw,flypitch);return (Vector3){d.x,d.y,d.z};}
+static Vector3 orbit_offset(float y,float p,float d){return (Vector3){d*sinf(y)*cosf(p),d*sinf(p),d*cosf(y)*cosf(p)};}
 static void switch_mode(int m){
+ m=m==1?1:0; // Orbit and Fly are the same unrestricted camera.
  if(m==mode)return;if(captured){EnableCursor();captured=0;}
- if(mode==0&&m){
-  // Start just outside the root platform, facing its entrance.
-  if(count)eye=(Vector3){blocks[0].x,4,blocks[0].z-blocks[0].d*.5f-.6f};
-  else eye=(Vector3){target.x,4,target.z-scene_span*.60f};
-  flyyaw=0;flypitch=0;
+ if(m==1){
+  Vector3 pos=Vector3Add(target,orbit_offset(yaw,pitch,dist));
+  flyyaw=yaw+PI_F;flypitch=-pitch;
+  WalkPose land=walk_land(blocks,count,pos.x,pos.z);
+  eye=(Vector3){pos.x,fmaxf(pos.y,land.y),pos.z};walk_elevated=eye.y>land.y+.01f;
+  anim_count=0;renderer_animation(0);if(scene)renderer_rebuild(blocks,count,base_color,xmin,xmax,zmin,zmax);
+ }else{
+  yaw=yaw_goal=flyyaw-PI_F;pitch=pitch_goal=-flypitch;
+  target=target_goal=Vector3Add(eye,Vector3Scale(direction(),dist));
  }
- if(m==1){anim_count=0;renderer_animation(0);if(scene)renderer_rebuild(blocks,count,base_color,xmin,xmax,zmin,zmax);apply_walk_pose(walk_land(blocks,count,eye.x,eye.z));}
  mode=m;
 }
-static Vector3 direction(void){return (Vector3){sinf(flyyaw)*cosf(flypitch),sinf(flypitch),cosf(flyyaw)*cosf(flypitch)};}
 static BoundingBox box(Block*b){return (BoundingBox){{b->x-b->w/2,b->y-b->h/2,b->z-b->d/2},{b->x+b->w/2,b->y+b->h/2,b->z+b->d/2}};}
 static int pick(Ray r){float best=1e30f;int found=-1;for(int i=0;i<count;i++){RayCollision c=GetRayCollisionBox(r,box(&blocks[i]));if(c.hit&&c.distance<best){best=c.distance;found=blocks[i].node;}}return found;}
 static Vector2 map_point(float x,float z){float span=fmaxf(1,scene_span);return (Vector2){minimap.x+minimap.width/2+(x-(xmin+xmax)/2)/span*(minimap.width-12),minimap.y+minimap.height/2+(z-(zmin+zmax)/2)/span*(minimap.height-12)};}
-static void controls(int w,int h){Vector2 mouse=GetMousePosition(),delta=GetMouseDelta();int view=mouse.x>SIDE&&mouse.y>BAR&&mouse.y<h-28&&(!show_map||!CheckCollisionPointRec(mouse,minimap));float dt=fminf(GetFrameTime(),.05f);
-if(!IsWindowFocused()&&captured){EnableCursor();captured=0;}if(IsWindowFocused()&&!editing&&!filtering&&!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles){
-if(IsKeyPressed(KEY_T))set_theme((theme_id+1)%4,1);if(IsKeyPressed(KEY_HOME))fit();if(IsKeyPressed(KEY_M))show_map=!show_map;if(IsKeyPressed(KEY_G))show_grid=!show_grid;if(IsKeyPressed(KEY_V))switch_mode((mode+1)%3);if(IsKeyPressed(KEY_F))fit();if(IsKeyPressed(KEY_ESCAPE)&&captured){EnableCursor();captured=0;}
-if(IsKeyPressed(KEY_L)&&mode){if(captured)EnableCursor();else DisableCursor();captured=!captured;}
-if(IsKeyPressed(KEY_R)&&!mode)start(current,1,0);
-if(mode==0){if(view&&IsMouseButtonDown(MOUSE_BUTTON_LEFT)){yaw_goal-=delta.x*.007f;pitch_goal=Clamp(pitch_goal+delta.y*.006f,.08f,1.48f);yaw=yaw_goal;pitch=pitch_goal;}if(view&&IsMouseButtonDown(MOUSE_BUTTON_RIGHT)){float k=dist*.0018f;target.x-=delta.x*cosf(yaw)*k;target.z+=delta.x*sinf(yaw)*k;target.y+=delta.y*k;target_goal=target;}if(view)dist_goal=Clamp(dist_goal*expf(-GetMouseWheelMove()*.14f),.5f,scene_span*8+100);if(IsKeyDown(KEY_LEFT))yaw_goal+=dt;if(IsKeyDown(KEY_RIGHT))yaw_goal-=dt;float ease=1-expf(-dt*13);dist=Lerp(dist,dist_goal,ease);yaw=Lerp(yaw,yaw_goal,ease);pitch=Lerp(pitch,pitch_goal,ease);target=Vector3Lerp(target,target_goal,ease);
-camera.position=Vector3Add(target,(Vector3){dist*sinf(yaw)*cosf(pitch),dist*sinf(pitch),dist*cosf(yaw)*cosf(pitch)});camera.target=target;}
-else{if(captured||(view&&IsMouseButtonDown(MOUSE_BUTTON_RIGHT))){flyyaw-=delta.x*.0035f;flypitch=Clamp(flypitch-delta.y*.0035f,-1.5f,1.5f);}if(view||captured)speed=Clamp(speed*expf(GetMouseWheelMove()*.14f),1,70);Vector3 f=direction(),right={-cosf(flyyaw),0,sinf(flyyaw)},move={0};
-if(mode==1){f.y=0;f=Vector3Normalize(f);}if(IsKeyDown(KEY_W))move=Vector3Add(move,f);if(IsKeyDown(KEY_S))move=Vector3Subtract(move,f);if(IsKeyDown(KEY_D))move=Vector3Add(move,right);if(IsKeyDown(KEY_A))move=Vector3Subtract(move,right);if(mode==2){if(IsKeyDown(KEY_SPACE))move.y++;if(IsKeyDown(KEY_Q))move.y--;}
-float boost=IsKeyDown(KEY_LEFT_SHIFT)?3:1;move=Vector3Scale(Vector3Normalize(move),dt*speed*boost*(mode==1?.45f:1.f));
-if(mode==2)eye=Vector3Add(eye,move);else apply_walk_pose(walk_move(blocks,count,(WalkPose){eye.x,eye.y,eye.z},move.x,move.z));
-camera.position=eye;camera.target=Vector3Add(eye,direction());if(!anim_count&&(IsKeyPressed(KEY_R)||IsKeyPressed(KEY_E))){Ray r={eye,direction()};selected=pick(r);if(IsKeyPressed(KEY_E))enter_node();}}
-if(show_map&&!captured&&CheckCollisionPointRec(mouse,minimap)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){float span=scene_span;float x=(mouse.x-minimap.x-minimap.width/2)/(minimap.width-12)*span+(xmin+xmax)/2,z=(mouse.y-minimap.y-minimap.height/2)/(minimap.height-12)*span+(zmin+zmax)/2;if(!mode){target_goal.x=x;target_goal.z=z;}else{eye.x=x;eye.z=z;if(mode==1)apply_walk_pose(walk_land(blocks,count,x,z));}}
-if(view&&!captured&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))click_start=mouse;if(!anim_count&&view&&!captured&&IsMouseButtonReleased(MOUSE_BUTTON_LEFT)&&Vector2Distance(click_start,mouse)<5){int id=pick(GetScreenToWorldRayEx((Vector2){mouse.x-SIDE,mouse.y-BAR},camera,vw,vh));selected=id;if(id>=0&&id==last_clicked&&GetTime()-last_click<.4)enter_node();last_clicked=id;last_click=GetTime();}
-}
-if(mode){camera.position=eye;camera.target=Vector3Add(eye,direction());}camera.up=(Vector3){0,1,0};camera.fovy=mode?65:48;camera.projection=CAMERA_PERSPECTIVE;
+static void controls(int w,int h){
+ Vector2 mouse=GetMousePosition(),delta=GetMouseDelta();
+ int view=mouse.x>SIDE&&mouse.y>BAR&&mouse.y<h-28&&(!show_map||!CheckCollisionPointRec(mouse,minimap));
+ float dt=fminf(GetFrameTime(),.05f);
+ if(!IsWindowFocused()&&captured){EnableCursor();captured=0;}
+ int active=IsWindowFocused()&&!editing&&!filtering&&!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles;
+ if(active){
+  if(IsKeyPressed(KEY_T))set_theme((theme_id+1)%4,1);
+  if(IsKeyPressed(KEY_HOME)||IsKeyPressed(KEY_F))fit();
+  if(IsKeyPressed(KEY_M))show_map=!show_map;if(IsKeyPressed(KEY_G))show_grid=!show_grid;
+  if(IsKeyPressed(KEY_V))switch_mode(mode==1?0:1);
+  if(IsKeyPressed(KEY_ESCAPE)&&captured){EnableCursor();captured=0;}
+  if(IsKeyPressed(KEY_L)){if(captured)EnableCursor();else DisableCursor();captured=!captured;}
+  if(IsKeyPressed(KEY_R)&&!mode)start(current,1,0);
+  float wheel=(view||captured)?GetMouseWheelMove():0,boost=IsKeyDown(KEY_LEFT_SHIFT)?3.f:1.f;
+  if(mode==0){
+   // Left drag orbits a focus point. Right drag or captured mouse-look
+   // turns around the eye, and wheel/WASD translate the eye AND focus.
+   Vector3 pos=Vector3Add(target,orbit_offset(yaw,pitch,dist));
+   if(captured||(view&&IsMouseButtonDown(MOUSE_BUTTON_RIGHT))){
+    yaw=yaw_goal=yaw-delta.x*.0035f;
+    pitch=pitch_goal=Clamp(pitch+delta.y*.0035f,-1.53f,1.53f);
+    target=target_goal=Vector3Subtract(pos,orbit_offset(yaw,pitch,dist));
+   }else if(view&&IsMouseButtonDown(MOUSE_BUTTON_LEFT)){
+    yaw=yaw_goal=yaw-delta.x*.007f;pitch=pitch_goal=Clamp(pitch+delta.y*.006f,-1.53f,1.53f);
+   }
+   if(IsKeyDown(KEY_LEFT))yaw_goal+=dt;if(IsKeyDown(KEY_RIGHT))yaw_goal-=dt;
+   float ease=1-expf(-dt*16);
+   yaw=Lerp(yaw,yaw_goal,ease);pitch=Lerp(pitch,pitch_goal,ease);dist=Lerp(dist,dist_goal,ease);
+   if(fabsf(yaw-yaw_goal)<.00001f)yaw=yaw_goal;if(fabsf(pitch-pitch_goal)<.00001f)pitch=pitch_goal;
+   if(fabsf(dist-dist_goal)<.0001f)dist=dist_goal;
+   Vector3 forward=Vector3Normalize(Vector3Negate(orbit_offset(yaw,pitch,1))),right=Vector3Normalize(Vector3CrossProduct(forward,(Vector3){0,1,0}));
+   if(wheel!=0){
+    // Use distance to the nearest visible surface to enable fine inspection,
+    // then freely pass through it without hitting a minimum orbit radius.
+    pos=Vector3Add(target,orbit_offset(yaw,pitch,dist));float ref=fmaxf(2,scene_span*.30f),best=1e30f;
+    Ray ray={pos,forward};for(int i=0;i<count;i++){RayCollision hit=GetRayCollisionBox(ray,box(&blocks[i]));if(hit.hit&&hit.distance>0&&hit.distance<best)best=hit.distance;}
+    if(best<1e29f)ref=best;else ref=fmaxf(ref,Vector3Distance(pos,(Vector3){(xmin+xmax)*.5f,0,(zmin+zmax)*.5f})*.35f);
+    float step=nav_wheel_step(wheel,ref,IsKeyDown(KEY_LEFT_CONTROL));
+    NavVec dest=nav_dolly((NavVec){target_goal.x,target_goal.y,target_goal.z},(NavVec){forward.x,forward.y,forward.z},step);
+    target_goal=(Vector3){dest.x,dest.y,dest.z};
+   }
+   Vector3 move={0};if(IsKeyDown(KEY_W))move=Vector3Add(move,forward);if(IsKeyDown(KEY_S))move=Vector3Subtract(move,forward);
+   if(IsKeyDown(KEY_D))move=Vector3Add(move,right);if(IsKeyDown(KEY_A))move=Vector3Subtract(move,right);
+   if(IsKeyDown(KEY_SPACE))move.y++;if(IsKeyDown(KEY_Q))move.y--;
+   if(Vector3LengthSqr(move)>0){move=Vector3Scale(Vector3Normalize(move),dt*speed*boost);target=Vector3Add(target,move);target_goal=Vector3Add(target_goal,move);}
+   target=Vector3Lerp(target,target_goal,ease);if(Vector3DistanceSqr(target,target_goal)<.00000001f)target=target_goal;
+   camera.position=Vector3Add(target,orbit_offset(yaw,pitch,dist));camera.target=target;
+  }else{
+   if(captured||(view&&IsMouseButtonDown(MOUSE_BUTTON_RIGHT))){flyyaw-=delta.x*.0035f;flypitch=Clamp(flypitch-delta.y*.0035f,-1.5f,1.5f);}
+   if(wheel)speed=Clamp(speed*expf(wheel*.14f),1,70);
+   Vector3 f=direction();f.y=0;f=Vector3Normalize(f);Vector3 right={-cosf(flyyaw),0,sinf(flyyaw)},move={0};
+   if(IsKeyDown(KEY_W))move=Vector3Add(move,f);if(IsKeyDown(KEY_S))move=Vector3Subtract(move,f);if(IsKeyDown(KEY_D))move=Vector3Add(move,right);if(IsKeyDown(KEY_A))move=Vector3Subtract(move,right);
+   move=Vector3Scale(Vector3Normalize(move),dt*speed*boost*.45f);
+   float dy=(IsKeyDown(KEY_SPACE)?1.f:0.f)-(IsKeyDown(KEY_Q)?1.f:0.f);
+   WalkPose p={eye.x,eye.y,eye.z};
+   if(dy){if(dy>0)walk_elevated=1;p=walk_altitude(blocks,count,p,dy*dt*speed*boost);}
+   if(walk_elevated){
+    p=walk_air_move(blocks,count,p,move.x,move.z);
+    if(dy<0){WalkPose ground=walk_land(blocks,count,p.x,p.z);if(fabsf(p.y-ground.y)<.001f)walk_elevated=0;}
+   }else p=walk_move(blocks,count,p,move.x,move.z);
+   apply_walk_pose(p);
+   camera.position=eye;camera.target=Vector3Add(eye,direction());
+  }
+  if(!anim_count&&IsKeyPressed(KEY_E)){Ray ray={camera.position,Vector3Normalize(Vector3Subtract(camera.target,camera.position))};selected=pick(ray);enter_node();}
+  if(show_map&&!captured&&CheckCollisionPointRec(mouse,minimap)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){
+   float x=(mouse.x-minimap.x-minimap.width/2)/(minimap.width-12)*scene_span+(xmin+xmax)/2,z=(mouse.y-minimap.y-minimap.height/2)/(minimap.height-12)*scene_span+(zmin+zmax)/2;
+   if(!mode){target_goal.x=x;target_goal.z=z;}
+   else {apply_walk_pose(walk_land(blocks,count,x,z));walk_elevated=0;}
+  }
+  if(view&&!captured&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))click_start=mouse;
+  if(!anim_count&&view&&!captured&&IsMouseButtonReleased(MOUSE_BUTTON_LEFT)&&Vector2Distance(click_start,mouse)<5){
+   int id=pick(GetScreenToWorldRayEx((Vector2){mouse.x-SIDE,mouse.y-BAR},camera,vw,vh));selected=id;if(id>=0&&id==last_clicked&&GetTime()-last_click<.4)enter_node();last_clicked=id;last_click=GetTime();
+  }
+ }
+ // Always reconstruct the camera, even when a text field or modal has focus.
+ if(mode){camera.position=eye;camera.target=Vector3Add(eye,direction());}
+ else {camera.position=Vector3Add(target,orbit_offset(yaw,pitch,dist));camera.target=target;}
+ camera.up=(Vector3){0,1,0};camera.fovy=65;camera.projection=CAMERA_PERSPECTIVE;
 }
 static void draw_selection(Block*b){if(b->node==selected)DrawCubeWiresV((Vector3){b->x,b->y,b->z},(Vector3){b->w+.04f,b->h+.04f,b->d+.04f},YELLOW);}
 static void input_text(char*buf,size_t cap){int cp;while((cp=GetCharPressed())>0){int len=0;const char*s=CodepointToUTF8(cp,&len);size_t n=strlen(buf);if(n+(size_t)len<cap)memcpy(buf+n,s,(size_t)len+1);}if(IsKeyPressed(KEY_BACKSPACE)||IsKeyPressedRepeat(KEY_BACKSPACE)){size_t n=strlen(buf);if(n){do{n--;}while(n&&((unsigned char)buf[n]&0xc0)==0x80);buf[n]=0;}}if(IsKeyDown(KEY_LEFT_CONTROL)&&IsKeyPressed(KEY_A))buf[0]=0;if(IsKeyDown(KEY_LEFT_CONTROL)&&IsKeyPressed(KEY_V)){const char*s=GetClipboardText();if(s)snprintf(buf,cap,"%s",s);}}
@@ -167,7 +236,7 @@ manage_confirm=1;}
 static void ui(int w,int h){
 DrawRectangle(0,0,w,BAR,panel);DrawRectangle(0,BAR,SIDE,h-BAR,panel);DrawText("FSV-NG  0.6.6",12,8,22,accent);
 if(button((Rectangle){181,6,68,29},"Files",manage))manage=!manage;
-if(button((Rectangle){253,6,65,29},"MapV",!tree)){tree=0;rebuild(1);}if(button((Rectangle){322,6,66,29},"TreeV",tree)){tree=1;rebuild(1);}if(button((Rectangle){392,6,72,29},"Orbit",!mode))switch_mode(0);if(button((Rectangle){468,6,65,29},"Walk",mode==1))switch_mode(1);if(button((Rectangle){537,6,54,29},"Fly",mode==2))switch_mode(2);
+if(button((Rectangle){253,6,65,29},"MapV",!tree)){tree=0;rebuild(1);}if(button((Rectangle){322,6,66,29},"TreeV",tree)){tree=1;rebuild(1);}if(button((Rectangle){392,6,127,29},"Orbit / Fly",!mode))switch_mode(0);if(button((Rectangle){523,6,68,29},"Walk",mode==1))switch_mode(1);
 if(button((Rectangle){595,6,77,29},"Refresh",0))start(current,1,0);if(button((Rectangle){676,6,66,29},"Live",live)){live=!live;if(!live)watch_due=0;else if(*current&&!job)start(current,1,0);}if(button((Rectangle){746,6,81,29},uniform?"Uniform":"Size height",uniform)){uniform=!uniform;rebuild(0);}if(button((Rectangle){831,6,30,29},"-",0)&&depth>1){depth--;rebuild(0);}DrawText(TextFormat("D%d",depth),865,13,15,muted);if(button((Rectangle){891,6,30,29},"+",0)&&depth<5){depth++;rebuild(0);}if(button((Rectangle){925,6,(float)w-933,29},w>=1100?TextFormat("Theme: %s",theme_names[theme_id]):"Theme",theme_id!=0))set_theme((theme_id+1)%4,1);
 if(button((Rectangle){8,42,55,34},"Back",0)&&hist&&!job){hist--;start(history[hist],0,0);}if(button((Rectangle){67,42,44,34},"Up",0)){char p[PATH_CAP];if(parent_path(current,p,sizeof p))start(p,0,1);}Rectangle r={115,42,(float)w-190,34};
 static double caret_epoch;static int caret_focused;
@@ -210,12 +279,12 @@ int top=BAR+93,bottom=h-180,rows=(bottom-top)/26;if(rows<1)rows=1;Vector2 mouse=
 if(button((Rectangle){10,BAR+61,142,27},sort_mode==0?"Name (sorted)":"Name",sort_mode==0)){if(sort_mode==0)sort_desc=!sort_desc;else{sort_mode=0;sort_desc=0;}sort_rows();scroll=0;}if(button((Rectangle){156,BAR+61,85,27},"Size",sort_mode==1)){if(sort_mode==1)sort_desc=!sort_desc;else{sort_mode=1;sort_desc=1;}sort_rows();scroll=0;}if(button((Rectangle){245,BAR+61,95,27},"Modified",sort_mode==2)){if(sort_mode==2)sort_desc=!sort_desc;else{sort_mode=2;sort_desc=1;}sort_rows();scroll=0;}
 if(scene&&scene->count){int index=0,drawn=0;for(int ri=0;ri<rows_count;ri++){int i=rows_list[ri];Node*n=&scene->nodes[i];if(*filter&&!strstr(n->name,filter))continue;if(index++<scroll)continue;if(drawn>=rows)break;int y=top+26*drawn++;Rectangle rr={8,y,SIDE-16,25};int hover=CheckCollisionPointRec(mouse,rr);if(i==selected||hover)DrawRectangleRec(rr,i==selected?(Color){52,91,115,255}:(Color){39,56,71,255});char size[32];size_text(n->size,size,sizeof size);DrawText(n->kind==F_DIR?"D":n->kind==LINK?"L":"F",13,y+3,15,node_color(i));label_fit(n->name,31,y+4,SIDE-142,16,RAYWHITE);DrawText(size,SIDE-14-MeasureText(size,15),y+4,15,muted);if(hover&&ui_press()){selected=i;close_preview();if(i==last_clicked&&GetTime()-last_click<.4)enter_node();last_clicked=i;last_click=GetTime();}}if(index<=scroll&&scroll)scroll=0;}
 DrawLine(8,bottom,SIDE-8,bottom,muted);if(scene&&selected>=0&&selected<scene->count){Node*n=&scene->nodes[selected];char sz[40];size_text(n->size,sz,sizeof sz);label_fit(n->name,12,bottom+9,SIDE-24,18,RAYWHITE);DrawText(TextFormat("%s%s  |  %s",n->partial?">= ":"",sz,n->kind==F_DIR?"Directory":n->kind==FILE_NODE?"File":n->kind==LINK?"Link":"Special"),12,bottom+32,16,muted);label_fit(n->path,12,bottom+51,SIDE-24,14,muted);if(button((Rectangle){10,bottom+74,158,31},n->kind==F_DIR?"Enter directory":"Preview file",0))enter_node();if(n->kind==FILE_NODE&&strncmp(n->path,"sftp://",7)&&button((Rectangle){172,bottom+74,168,31},"Open externally",0)){snprintf(open_path,sizeof open_path,"%s",n->path);confirm_open=1;}}
-DrawText("V mode / F fit / L mouse-look / T theme",10,h-58,14,muted);DrawText("WASD / Space,Q fly / E inspect",10,h-39,14,muted);
+DrawText("V mode / F fit / L mouse-look / T theme",10,h-58,14,muted);DrawText("WASD / Space,Q height / E inspect",10,h-39,14,muted);
 DrawRectangle(0,h-26,w,26,(Color){17,25,36,255});label_fit(notice,12,h-21,w-24,14,muted);
 if(theme_id)DrawText(TextFormat("%s  |  T: change theme",theme_names[theme_id]),SIDE+12,h-51,15,accent);
 if(show_map){DrawRectangleRec(minimap,(Color){14,22,33,230});DrawRectangleLinesEx(minimap,1,muted);for(int i=0;i<count;i++){Block*b=&blocks[i];Vector2 p=map_point(b->x,b->z);float k=(minimap.width-12)/scene_span;DrawRectangle((int)(p.x-b->w*k/2),(int)(p.y-b->d*k/2),(int)fmaxf(1,b->w*k),(int)fmaxf(1,b->d*k),node_color(b->node));}Vector2 p=map_point(mode?eye.x:target.x,mode?eye.z:target.z);DrawCircleV(p,4,YELLOW);}
 if(show_activity){int ay=h-28-((activity_count+2)*22);int ax=w-360;DrawRectangle(ax,ay,350,h-28-ay,(Color){18,29,42,245});DrawText("Filesystem activity",ax+10,ay+8,17,accent);for(int z=0;z<activity_count;z++)label_fit(activity[z],ax+10,ay+32+22*z,330,14,RAYWHITE);}
-if(mode){int cx=SIDE+vw/2,cy=BAR+vh/2;DrawLine(cx-8,cy,cx+8,cy,RAYWHITE);DrawLine(cx,cy-8,cx,cy+8,RAYWHITE);DrawText(TextFormat("%s %.1fx",mode==1?"WALK":"FLY",speed/9),SIDE+12,BAR+12,18,RAYWHITE);}
+if(mode){int cx=SIDE+vw/2,cy=BAR+vh/2;DrawLine(cx-8,cy,cx+8,cy,RAYWHITE);DrawLine(cx,cy-8,cx,cy+8,RAYWHITE);DrawText(TextFormat("WALK%s  |  y %.1f",walk_elevated?" / ELEVATED":"",eye.y),SIDE+12,BAR+12,18,RAYWHITE);}
 }
 static void modal(int w,int h){if(!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles)return;DrawRectangle(0,0,w,h,(Color){0,0,0,170});Rectangle r={SIDE+20,BAR+20,(float)w-SIDE-40,(float)h-BAR-60};DrawRectangleRec(r,panel);if(button((Rectangle){r.x+r.width-90,r.y+10,78,30},"Close",0)||IsKeyPressed(KEY_ESCAPE)){close_preview();confirm_open=0;manage=manage_confirm=show_profiles=0;return;}
 if(show_profiles){DrawText("Saved LAN locations",r.x+15,r.y+15,22,accent);DrawText("Only host, user and directory are stored. No credentials.",r.x+15,r.y+55,16,muted);if(!profile_count)DrawText("No saved locations yet.",r.x+15,r.y+95,16,muted);for(int k=0;k<profile_count;k++){Rectangle q={r.x+15,r.y+88+32*k,r.width-30,29};DrawRectangleRec(q,bg);label_fit(profiles[k],q.x+8,q.y+6,q.width-16,15,RAYWHITE);if(!ui_locked&&CheckCollisionPointRec(GetMousePosition(),q)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&!job){start(profiles[k],0,1);show_profiles=manage=0;break;}}return;}

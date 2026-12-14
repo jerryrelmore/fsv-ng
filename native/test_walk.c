@@ -31,5 +31,14 @@ int main(void){
  float gap=fabsf(city[1].x-city[2].x)-(city[1].w+city[2].w)/2;
  CHECK(gap>=2*WALK_RADIUS);float x=(city[1].x+city[1].w/2+city[2].x-city[2].w/2)*.5f;
  p=walk_land(city,3,x,-city[0].d/2-1);p=walk_move(city,3,p,0,city[0].d+2);CHECK(EQ(p.z,city[0].d/2+1)&&EQ(p.y,WALK_EYE));
+ /* Altitude has no building-dependent ceiling. Travel above roofs at a
+    fixed height, descend onto a rooftop, then resume ground movement. */
+ p=walk_land(b,3,-3,0);p=walk_altitude(b,3,p,1000);
+ CHECK(p.y>1000&&walk_clear(b,3,p));float high=p.y;
+ p=walk_air_move(b,3,p,3,0);CHECK(EQ(p.x,0)&&EQ(p.y,high));
+ p=walk_altitude(b,3,p,-2000);CHECK(EQ(p.y,8.35f+WALK_EYE)&&walk_clear(b,3,p));
+ p=walk_altitude(b,3,p,50);p=walk_air_reconcile(b,3,p);CHECK(p.y>50);
+ p=walk_air_move(b,3,p,5,0);CHECK(p.x>4.99f&&p.y>50);
+ p=walk_altitude(b,3,p,-100);CHECK(EQ(p.y,.65f+WALK_EYE));
  puts("Walk navigation regression checks passed.");return 0;
 }

@@ -1,0 +1,14 @@
+#include "nav.h"
+#include <math.h>
+#include <stdio.h>
+#define CHECK(x) do{if(!(x)){fprintf(stderr,"Navigation line %d: %s\n",__LINE__,#x);return 1;}}while(0)
+#define EQ(a,b) (fabsf((a)-(b))<.0001f)
+int main(void){
+ NavVec d=nav_forward(0,0),p={1,2,3};CHECK(EQ(d.x,0)&&EQ(d.y,0)&&EQ(d.z,1));
+ float step=nav_wheel_step(1,10,0);CHECK(step>0&&EQ(nav_wheel_step(-1,10,0),-step));
+ NavVec a=nav_dolly(p,d,step);CHECK(EQ(a.x,1)&&EQ(a.y,2)&&EQ(a.z,3+step));
+ d=nav_forward(1.1f,.6f);a=nav_dolly(p,d,40);CHECK(a.y>p.y&&a.x>p.x&&a.z>p.z);
+ NavVec b=nav_dolly(a,d,-40);CHECK(EQ(b.x,p.x)&&EQ(b.y,p.y)&&EQ(b.z,p.z));
+ CHECK(nav_wheel_step(1,0,0)>0);CHECK(nav_wheel_step(1,10,1)<step);
+ puts("Camera dolly tests passed.");return 0;
+}
