@@ -1,3 +1,10 @@
+## 0.6.6 — architectural signage
+
+- Remove all screen-space floating file and directory labels, including selected-object labels.
+- Extend real filesystem metadata plaques to Classic and Neon Grid; preserve Data City and Cyberpunk signage and theme-specific typography.
+- Replace Labels with a Signs toggle that controls surface signage in every theme; selection and sidebar metadata remain unchanged.
+- Require metadata atlas initialization in all four graphical smoke themes and capture signage-disabled variants.
+
 ## 0.6.5 — walking navigation repair
 
 - Restore the small Python-era walking scale and climb the full native directory platform height.
