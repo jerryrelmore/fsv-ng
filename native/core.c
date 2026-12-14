@@ -390,7 +390,7 @@ int theme_load(void){char p[PATH_CAP],b[8],e[64];size_t got=0;if(!join(p,sizeof 
 int theme_save(int id){char p[PATH_CAP],b[2]={(char)('0'+id),'\n'};if(id<0||id>2||!join(p,sizeof p,home_path(),".fsv-ng-theme"))return 0;int ok=0;
 #ifdef _WIN32
 wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;HANDLE h=CreateFileW(w,GENERIC_WRITE,0,NULL,OPEN_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,NULL);
-if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD n=0;if(GetFileType(h)==FILE_TYPE_DISK&&GetFileInformationByHandle(h,&a)&&!(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))ok=WriteFile(h,b,2,&n,NULL)&&n==2&&SetEndOfFile(h);CloseHandle(h);}
+if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD n=0;if(GetFileType(h)==FILE_TYPE_DISK&&GetFileInformationByHandle(h,&a)&&a.nNumberOfLinks==1&&!(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))ok=WriteFile(h,b,2,&n,NULL)&&n==2&&SetEndOfFile(h);CloseHandle(h);}
 #else
 int fd=open(p,O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);if(fd>=0){struct stat st;if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_nlink==1)ok=write(fd,b,2)==2&&!ftruncate(fd,2);close(fd);}
 #endif

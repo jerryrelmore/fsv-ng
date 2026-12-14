@@ -45,7 +45,7 @@ static const char *fs =
 " vec3 rgb=vec3(.003,.010,.023)+tint*.045*(.65+.35*abs(N.z));\n"
 " if(N.y>.5){\n"
 "   if(theme==1){vec2 q=p.xz/2.0,dd=min(fract(q),1.0-fract(q));float g=max(stroke(dd.x,.007),stroke(dd.y,.007));rgb+=cyan*g*.23;}\n"
-"   else rgb+=circuit(p.xz/3.6)*.84;\n"
+"   else {rgb+=circuit(p.xz/3.6)*.84;vec2 q=p.xz/8.0;vec2 d=min(fract(q),1.0-fract(q));rgb+=vec3(.25,.12,.95)*max(stroke(d.x,.006),stroke(d.y,.006))*.42;}\n"
 "   if(ground)return rgb;\n"
 " }else if(theme==1){\n"
 "   float h=abs(N.x)>.5?p.z:p.x;\n"
@@ -59,7 +59,11 @@ static const char *fs =
 "    vec2 tile=floor(uv/2.0);\n"
 "    vec2 local=f;\n"
 "    if(N.y>.5){local=(f-vec2(.08,.10))/vec2(.84,.80);}\n"
-"    else {local=(f-vec2(.08,.04))/vec2(.84,.92);}\n"
+"    else {float horizontal=abs(N.x)>.5?p.z:p.x;\n"
+"      float fw=length(vec2(dFdx(horizontal),dFdy(horizontal)))/max(length(vec2(dFdx(f.x),dFdy(f.x))),.000001);\n"
+"      float fh=length(vec2(dFdx(p.y),dFdy(p.y)))/max(length(vec2(dFdx(f.y),dFdy(f.y))),.000001);\n"
+"      vec2 repeatCount=clamp(floor(vec2(fw/3.0,fh/1.5)+.5),vec2(1),vec2(8));\n"
+"      local=(fract(f*repeatCount)-vec2(.06,.035))/vec2(.88,.93);}\n"
 "    if(all(greaterThanEqual(local,vec2(0)))&&all(lessThanEqual(local,vec2(1)))){\n"
 "       vec2 texel=tile*vec2(128,64)+vec2(.5)+local*vec2(127,63);\n"
 "       vec2 st=vec2(texel.x/4096.0,1.0-texel.y/4096.0);\n"
@@ -107,7 +111,7 @@ int renderer_has_shader(void){return have_shader;}
 int renderer_has_shadow(void){return shadow_ok;}
 void renderer_shadows(int q){if(q==quality)return;revision++;quality=q;make_shadow();shadow_dirty=1;}
 static void vert(int *at,Vector3 v,Vector3 n,Color c,float u,float t){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=255;mesh.texcoords[2*i]=tile_u+u;mesh.texcoords[2*i+1]=tile_v+t;}
-static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}vert(i,a,n,col,0,1);vert(i,b,n,col,0,0);vert(i,c,n,col,1,0);vert(i,a,n,col,0,1);vert(i,c,n,col,1,0);vert(i,d,n,col,1,1);}
+static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}if(fabsf(n.y)<.5f){Vector3 v[4]={a,b,c,d};float horizontal[4],lo=1e30f,hi=-1e30f,bottom=1e30f,top=-1e30f;for(int k=0;k<4;k++){horizontal[k]=fabsf(n.x)>.5f?-n.x*v[k].z:n.z*v[k].x;lo=fminf(lo,horizontal[k]);hi=fmaxf(hi,horizontal[k]);bottom=fminf(bottom,v[k].y);top=fmaxf(top,v[k].y);}int order[]={0,1,2,0,2,3};for(int k=0;k<6;k++){int j=order[k];vert(i,v[j],n,col,(horizontal[j]-lo)/fmaxf(.00001f,hi-lo),(top-v[j].y)/fmaxf(.00001f,top-bottom));}}else{vert(i,a,n,col,0,1);vert(i,b,n,col,0,0);vert(i,c,n,col,1,0);vert(i,a,n,col,0,1);vert(i,c,n,col,1,0);vert(i,d,n,col,1,1);}}
 static void cube(int *i,const Block*b,Color col){int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
 Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h={x,Y,Z};
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
@@ -139,6 +143,7 @@ else if(v->parent>=0){atlas_text("PARENT",x+5,y+30,118,(Color){0,180,0,255});atl
 }
 EndTextureMode();atlas_ready=1;}
 int renderer_data_ready(void){return atlas_ready;}
+int renderer_has_glow(void){return post_shader.id&&post_shader.id!=rlGetShaderIdDefault();}
 void renderer_prepare(Camera3D camera){prepare_atlas();
 (void)camera;if(!have_mesh)return;
 rlSetClipPlanes(.05,fmaxf(1000,span*12));

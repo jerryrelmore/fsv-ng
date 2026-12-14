@@ -1,3 +1,6 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,4 +28,10 @@ CHECK(read_text("fsv-test-dir/copy.txt",txt,sizeof txt,err,sizeof err)&&!strcmp(
 CHECK(file_operation(OP_RENAME,"fsv-test-dir/copy.txt","fsv-test-dir/moved.txt",FILE_NODE,err,sizeof err));CHECK(!file_operation(OP_RENAME,"fsv-test-dir/moved.txt","fsv-test-dir/a.txt",FILE_NODE,err,sizeof err));
 CHECK(!file_operation(OP_DELETE,"fsv-test-dir/sub",NULL,F_DIR,err,sizeof err));CHECK(file_operation(OP_MKDIR,"fsv-test-dir/empty",NULL,F_DIR,err,sizeof err));CHECK(file_operation(OP_DELETE,"fsv-test-dir/empty",NULL,F_DIR,err,sizeof err));
 CHECK(file_operation(OP_DELETE,"fsv-test-dir/moved.txt",NULL,FILE_NODE,err,sizeof err));CHECK(file_operation(OP_DELETE,"fsv-test-dir/new.txt",NULL,FILE_NODE,err,sizeof err));
-Job*j=job_start("fsv-test-dir",100);CHECK(j);s=job_take(j);CHECK(s&&s->count==4);scan_free(s);remove("fsv-test-dir/sub/file.txt");remove("fsv-test-dir/a.txt");RMDIR("fsv-test-dir/sub");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}
+Job*j=job_start("fsv-test-dir",100);CHECK(j);s=job_take(j);CHECK(s&&s->count==4);scan_free(s);remove("fsv-test-dir/sub/file.txt");remove("fsv-test-dir/a.txt");RMDIR("fsv-test-dir/sub");
+#ifdef _WIN32
+CHECK(_putenv_s("USERPROFILE","fsv-test-dir")==0);
+#else
+CHECK(setenv("HOME","fsv-test-dir",1)==0);
+#endif
+CHECK(theme_load()==0);CHECK(theme_save(2));CHECK(theme_load()==2);CHECK(theme_save(1));CHECK(theme_load()==1);CHECK(!theme_save(3));CHECK(theme_load()==1);remove("fsv-test-dir/.fsv-ng-theme");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}
