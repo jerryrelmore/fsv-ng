@@ -7,8 +7,11 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <wchar.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#define NOGDI
+#define NOUSER
 #include <windows.h>
 typedef HMODULE Library;
 static Library lib_open(void){wchar_t p[4096];DWORD n=GetEnvironmentVariableW(L"ProgramFiles",p,4096);if(!n||n>4000)return NULL;wcscat(p,L"\\VideoLAN\\VLC\\libvlc.dll");return LoadLibraryExW(p,NULL,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);}
@@ -57,7 +60,7 @@ typedef struct {
  int64_t (*get_time)(void*);
  void (*set_time)(void*,int64_t);
 } API;
-static API a;static Library lib;static void *instance,*player;static Music music;static int active,audio_init,locked,dirty,paused;
+static API a;static Library lib;static void *instance,*player;static Music music;static int active,audio_init,locked,dirty,paused,frame_ready;
 static unsigned char *owned,*pixels;static size_t bytes;static Texture2D texture;
 #define VW 960
 #define VH 540
@@ -79,14 +82,14 @@ LOAD(video_callbacks,"libvlc_video_set_callbacks");LOAD(video_format,"libvlc_vid
 #undef LOAD
 return 1;
 fail:LIB_CLOSE(lib);lib=NULL;memset(&a,0,sizeof a);return 0;}
-void media_close(void){if(active==1){StopMusicStream(music);UnloadMusicStream(music);}if(player){a.stop(player);a.player_release(player);player=NULL;}if(instance){a.release(instance);instance=NULL;}if(texture.id)UnloadTexture(texture);texture=(Texture2D){0};if(locked){MUTEX_CLOSE();locked=0;}free(pixels);pixels=NULL;free(owned);owned=NULL;bytes=0;active=dirty=paused=0;}
+void media_close(void){if(active==1){StopMusicStream(music);UnloadMusicStream(music);}if(player){a.stop(player);a.player_release(player);player=NULL;}if(instance){a.release(instance);instance=NULL;}if(texture.id)UnloadTexture(texture);texture=(Texture2D){0};if(locked){MUTEX_CLOSE();locked=0;}free(pixels);pixels=NULL;free(owned);owned=NULL;bytes=0;active=dirty=paused=frame_ready=0;}
 void media_shutdown(void){media_close();if(audio_init){CloseAudioDevice();audio_init=0;}if(lib){LIB_CLOSE(lib);lib=NULL;}}
 int media_open(unsigned char*data,int len,const char*path,char*err,int en){
 media_close();owned=data;bytes=len>0?(size_t)len:0;if(!bytes){snprintf(err,en,"Empty media file");goto fail;}
 if(media_kind(path)==1){if(!audio_init){InitAudioDevice();audio_init=IsAudioDeviceReady();}if(!audio_init){snprintf(err,en,"No audio playback device");goto fail;}
 music=LoadMusicStreamFromMemory(ext(path),owned,len);if(!IsMusicValid(music)){snprintf(err,en,"Audio format could not be decoded");goto fail;}music.looping=false;active=1;PlayMusicStream(music);return 1;}
 if(!load_vlc()){snprintf(err,en,"Video preview requires VLC 3.x installed (64-bit on Windows; libvlc5 on Linux).");goto fail;}
-const char*args[]={"--no-video-title-show","--no-osd","--no-sub-autodetect-file"};instance=a.new_instance(3,args);if(!instance){snprintf(err,en,"Could not initialize VLC");goto fail;}
+const char*args[]={"--no-video-title-show","--no-osd","--no-sub-autodetect-file","--no-audio"};instance=a.new_instance(getenv("FSV_VIDEO_SMOKE")?4:3,args);if(!instance){snprintf(err,en,"Could not initialize VLC");goto fail;}
 void*m=a.media_new_callbacks(instance,open_cb,read_cb,seek_cb,close_cb,&bytes);if(!m){snprintf(err,en,"Cannot open media stream");goto fail;}
 player=a.player_new(m);a.media_release(m);if(!player){snprintf(err,en,"Cannot create video player");goto fail;}
 pixels=calloc((size_t)VW*VH,4);if(!pixels){snprintf(err,en,"Out of memory");goto fail;}
@@ -96,8 +99,9 @@ Image im={pixels,VW,VH,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};texture=LoadTextureF
 if(!texture.id){snprintf(err,en,"Could not create video texture");goto fail;}SetTextureFilter(texture,TEXTURE_FILTER_BILINEAR);
 a.video_callbacks(player,lock_cb,unlock_cb,display_cb,NULL);a.video_format(player,"RGBA",VW,VH,VW*4);active=2;if(a.play(player)){snprintf(err,en,"Video playback failed");goto fail;}return 1;
 fail:media_close();return 0;}
-void media_tick(void){if(active==1)UpdateMusicStream(music);else if(active==2){LOCK();if(dirty){UpdateTexture(texture,pixels);dirty=0;}UNLOCK();}}
+void media_tick(void){if(active==1)UpdateMusicStream(music);else if(active==2){LOCK();if(dirty){UpdateTexture(texture,pixels);dirty=0;frame_ready=1;}UNLOCK();}}
 int media_active(void){return active;}
+int media_frame_ready(void){return frame_ready;}
 Texture2D media_texture(void){return texture;}
 int media_playing(void){return active==1?IsMusicStreamPlaying(music):active==2?a.is_playing(player):0;}
 void media_toggle(void){if(!active)return;if(active==1){if(IsMusicStreamPlaying(music)){PauseMusicStream(music);paused=1;}else if(paused){ResumeMusicStream(music);paused=0;}else PlayMusicStream(music);}else if(a.is_playing(player))a.pause(player,1);else a.play(player);}

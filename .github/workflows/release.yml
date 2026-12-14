@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install C build dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev xvfb xauth fonts-dejavu-core openssh-server
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev xvfb xauth fonts-dejavu-core openssh-server ffmpeg libvlc5 vlc-plugin-base vlc-bin
       - run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j 2
       - run: ctest --test-dir build --output-on-failure
@@ -38,6 +38,10 @@ jobs:
           name: linux-visual-smoke
           path: fsv-native-*.png
           if-no-files-found: warn
+      - name: Embedded video smoke test
+        run: |
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 2 -c:v mpeg4 -an test-video.mp4
+          FSV_VIDEO_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/fsv-ng --video-smoke test-video.mp4
       - name: Desktop installer test
         run: |
           cmake --install build --prefix package

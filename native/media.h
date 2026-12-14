@@ -12,5 +12,6 @@ float media_position(void);
 float media_duration(void);
 int media_playing(void);
 int media_active(void);
+int media_frame_ready(void);
 Texture2D media_texture(void);
 #endif

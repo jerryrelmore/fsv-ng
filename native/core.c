@@ -365,3 +365,22 @@ WaitForSingleObject(j->thread,INFINITE);CloseHandle(j->thread);
 pthread_join(j->thread,NULL);
 #endif
 int ok=j->ok;snprintf(out,n,"%s",*j->error?j->error:"Operation failed");free(j);return ok;}
+
+static int profile_file(char *path,size_t n){return join(path,n,home_path(),".fsv-ng-locations");}
+int profiles_load(char paths[PROFILE_CAP][PATH_CAP]){
+char path[PATH_CAP],err[128];if(!profile_file(path,sizeof path))return 0;
+size_t cap=(PATH_CAP+1)*PROFILE_CAP+1,got=0;char *data=malloc(cap);if(!data)return 0;int count=0;
+if(read_data(path,data,cap-1,&got,err,sizeof err)){data[got]=0;char *p=data;
+while(*p&&count<PROFILE_CAP){char *end=strchr(p,'\n');if(end)*end=0;Remote r;if(*p&&parse_remote(p,&r)&&strlen(p)<PATH_CAP&&!strchr(p,'\r')){int duplicate=0;for(int i=0;i<count;i++)if(!strcmp(paths[i],p))duplicate=1;if(!duplicate)cp(paths[count++],PATH_CAP,p);}if(!end)break;p=end+1;}}
+free(data);return count;}
+int profile_save(const char*p,char*err,size_t en){Remote r;if(!parse_remote(p,&r)||strchr(p,'\r')||strchr(p,'\n')||strlen(p)>=PATH_CAP){snprintf(err,en,"Only valid SFTP addresses can be saved");return 0;}
+char (*paths)[PATH_CAP]=calloc(PROFILE_CAP,PATH_CAP);if(!paths){snprintf(err,en,"Out of memory");return 0;}int n=profiles_load(paths);for(int i=0;i<n;i++)if(!strcmp(paths[i],p)){free(paths);snprintf(err,en,"Location already saved");return 1;}free(paths);if(n>=PROFILE_CAP){snprintf(err,en,"Eight saved locations maximum; edit ~/.fsv-ng-locations to remove one");return 0;}
+char path[PATH_CAP];if(!profile_file(path,sizeof path))return 0;
+char line[PATH_CAP+2];int len=snprintf(line,sizeof line,"%s\n",p);int ok=0;
+#ifdef _WIN32
+wchar_t w[PATH_CAP];if(!wide(path,w,PATH_CAP))return 0;HANDLE h=CreateFileW(w,FILE_APPEND_DATA,0,NULL,OPEN_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD done=0;if(GetFileType(h)==FILE_TYPE_DISK&&GetFileInformationByHandle(h,&a)&&!(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&!a.nFileSizeHigh&&a.nFileSizeLow<(PATH_CAP+1)*PROFILE_CAP)ok=WriteFile(h,line,(DWORD)len,&done,NULL)&&done==(DWORD)len;CloseHandle(h);}
+#else
+int fd=open(path,O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);if(fd>=0){struct stat a;if(!fstat(fd,&a)&&S_ISREG(a.st_mode)&&a.st_size<(PATH_CAP+1)*PROFILE_CAP)ok=write(fd,line,(size_t)len)==len;close(fd);}
+#endif
+snprintf(err,en,ok?"LAN location saved":"Could not save LAN location");return ok;}
