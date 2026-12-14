@@ -1,3 +1,10 @@
+## 0.6.5 — walking navigation repair
+
+- Restore the small Python-era walking scale and climb the full native directory platform height.
+- Destination-support-first collision, circular footprint, bounded substeps, wall sliding and safe roof landing.
+- Wider MapV alleys and directory platform borders; reconcile walking position on scene rebuilds.
+- Add automated walking, climbing, narrow alley, rooftop, refresh and actual MapV layout regression tests.
+
 ## 0.6.4 — meaningful neon architecture
 
 - Remove decorative Cyberpunk windows; retain multicolor palette, illuminated outlines and ground light streaks.

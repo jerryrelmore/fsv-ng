@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "core.h"
+#include "walk.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -167,8 +168,8 @@ static void put(Block*b,int*n,int max,int i,float x,float y,float z,float w,floa
 static void map(Scan*,Block*,int*,int,int,float,float,float,float,float,int,int);
 static void split(Scan*s,Block*b,int*n,int max,int*ids,int count,float x,float y,float z,float w,float d,int dep,int u){
 if(!count||*n>=max)return;
-if(count==1){int i=*ids;Node*v=&s->nodes[i];float h=height(v->size,v->kind,u),pad=fminf(.08f,fminf(w,d)*.12f);w=fmaxf(.01f,w-pad);d=fmaxf(.01f,d-pad);
-put(b,n,max,i,x,y,z,w,h,d);if(v->kind==F_DIR&&dep>1)map(s,b,n,max,i,x,y+h,z,w*.92f,d*.92f,dep-1,u);return;}
+if(count==1){int i=*ids;Node*v=&s->nodes[i];float h=height(v->size,v->kind,u),pad=WALK_GUTTER;w=fmaxf(w*.72f,w-pad);d=fmaxf(d*.72f,d-pad);
+put(b,n,max,i,x,y,z,w,h,d);if(v->kind==F_DIR&&dep>1)map(s,b,n,max,i,x,y+h,z,w*.86f,d*.86f,dep-1,u);return;}
 double sum=0,part=0;for(int i=0;i<count;i++)sum+=1+sqrt((double)s->nodes[ids[i]].size);int k=0;while(k<count-1&&part<sum/2)part+=1+sqrt((double)s->nodes[ids[k++]].size);
 float r=fmaxf(.07f,fminf(.93f,(float)(part/sum)));
 if(w>=d){float a=w*r;split(s,b,n,max,ids,k,x-w/2+a/2,y,z,a,d,dep,u);split(s,b,n,max,ids+k,count-k,x-w/2+a+(w-a)/2,y,z,w-a,d,dep,u);}

@@ -1,4 +1,4 @@
-# FSV-NG 0.6.4 — native preview
+# FSV-NG 0.6.5 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -34,7 +34,7 @@ Version 0.6.1 added a blinking insertion caret to the focused location field. Th
 
 Enter a local path or `sftp://user@host[:port]/absolute/path` into the location bar. For SSH, verify the host fingerprint with the administrator using OpenSSH and establish key authentication first. FSV verifies the user's known_hosts, uses the SSH agent or standard private key locations, does not store passwords, and does not execute remote shell commands. The server account's permissions govern browsing and all writes. Keep SSH restricted to trusted networks. Remote paths are literal and not percent-decoded. Avoid large remote roots and special filesystems.
 
-MapV / TreeV, size-dependent geometry, Orbit / Walk / Fly, shadows, size/type/age coloring, labels, minimap, activity and scan limits are retained. Double-click a directory or file to enter or preview it. V cycles camera mode, F fits, L toggles mouse-look, WASD moves, Space/Q fly vertically, E targets an object, M toggles minimap, G toggles grid. Mouse drag orbits; right-drag pans or looks; wheel zooms or changes speed. The entry cap defaults to 50,000 and is configurable up to 250,000; displayed blocks are capped at 1,800. Totals are logical bytes and may be incomplete.
+MapV / TreeV, size-dependent geometry, Orbit / Walk / Fly, shadows, size/type/age coloring, labels, minimap, activity and scan limits are retained. Double-click a directory or file to enter or preview it. V cycles camera mode, F fits, L toggles mouse-look, WASD moves, Space/Q fly vertically, E targets an object, M toggles minimap, G toggles grid. Walking uses a smaller first-person scale (.72 eye height, .08 collision radius), automatically climbs steps up to .75 units, and slides along walls. MapV reserves wider alleys and directory platform borders where cell size permits. To walk on a high roof, fly above it and switch to Walk, or click its position on the minimap while walking; this lands on the highest surface at that position. Tall file towers remain solid, and very dense tiny treemap cells may still be too narrow to walk between. Mouse drag orbits; right-drag pans or looks; wheel zooms or changes speed. The entry cap defaults to 50,000 and is configurable up to 250,000; displayed blocks are capped at 1,800. Totals are logical bytes and may be incomplete.
 
 ## Build
 
