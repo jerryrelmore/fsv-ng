@@ -12,3 +12,6 @@ float nav_wheel_step(float wheel,float reference,int fine){
 NavVec nav_dolly(NavVec p,NavVec d,float amount){
  return (NavVec){p.x+d.x*amount,p.y+d.y*amount,p.z+d.z*amount};
 }
+
+float nav_speed_multiplier(int level){static const float levels[NAV_SPEED_COUNT]={.5f,1.f,1.5f,2.f,3.f,4.f,8.f};if(level<0)level=0;if(level>=NAV_SPEED_COUNT)level=NAV_SPEED_COUNT-1;return levels[level];}
+int nav_speed_step(int level,int direction){if(level<0)level=0;if(level>=NAV_SPEED_COUNT)level=NAV_SPEED_COUNT-1;if(direction>0&&level<NAV_SPEED_COUNT-1)level++;else if(direction<0&&level>0)level--;return level;}

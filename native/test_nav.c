@@ -10,5 +10,6 @@ int main(void){
  d=nav_forward(1.1f,.6f);a=nav_dolly(p,d,40);CHECK(a.y>p.y&&a.x>p.x&&a.z>p.z);
  NavVec b=nav_dolly(a,d,-40);CHECK(EQ(b.x,p.x)&&EQ(b.y,p.y)&&EQ(b.z,p.z));
  CHECK(nav_wheel_step(1,0,0)>0);CHECK(nav_wheel_step(1,10,1)<step);
- puts("Camera dolly tests passed.");return 0;
+ CHECK(EQ(nav_speed_multiplier(NAV_SPEED_DEFAULT),2.f));CHECK(EQ(nav_speed_multiplier(0),.5f));CHECK(EQ(nav_speed_multiplier(NAV_SPEED_COUNT-1),8.f));CHECK(nav_speed_step(0,-1)==0);CHECK(nav_speed_step(NAV_SPEED_COUNT-1,1)==NAV_SPEED_COUNT-1);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,1)==4);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,-1)==2);
+ puts("Camera dolly and movement speed tests passed.");return 0;
 }

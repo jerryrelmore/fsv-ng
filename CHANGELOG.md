@@ -1,3 +1,10 @@
+## 0.6.9 — movement speed and legend
+
+- Double default keyboard movement and altitude speed; seven adjustable presets shared by Walk and Orbit/Fly.
+- Add speed buttons and bracket shortcuts; retain Shift boost and wheel behavior for each mode.
+- Restore hideable, color-mode-aware filesystem legend with K shortcut and theme-specific explanation.
+- Test speed presets and adjustment bounds.
+
 ## 0.6.8 — Linux dock integration
 
 - Use a stable initial GLFW window class (`fsv-ng`), then set the human-readable window title separately.

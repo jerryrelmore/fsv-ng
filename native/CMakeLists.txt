@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(fsv_ng VERSION 0.6.8 LANGUAGES C)
+project(fsv_ng VERSION 0.6.9 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 if(MSVC)

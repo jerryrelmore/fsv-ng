@@ -1,4 +1,4 @@
-# FSV-NG 0.6.8 — native preview
+# FSV-NG 0.6.9 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -57,3 +57,9 @@ See [LICENSE](LICENSE), [NATIVE-THIRD-PARTY.md](NATIVE-THIRD-PARTY.md), [CONTRIB
 ### Linux dock integration
 
 The X11/XWayland window class and desktop launcher both use the stable identity `fsv-ng`. The title may include the version without changing this identity. Re-run the installer when upgrading from older releases. If GNOME still has an old launcher cached, close the application and unpin/re-pin FSV-NG from the Applications menu.
+
+### Movement speed and legend
+
+WASD and Space/Q default to twice the v0.6.8 keyboard speed in both Orbit/Fly and Walk. Use `[` and `]` or the minus/plus buttons beside Speed to select 0.5x, 1x, 1.5x, 2x, 3x, 4x or 8x. Clicking the speed value cycles the presets. Shift still triples the selected speed temporarily. In Walk mode the wheel changes speed; in Orbit/Fly the wheel still travels along the viewing direction. The setting is shared between modes for the current session.
+
+The Legend (K) button and K key toggle a compact color legend. It updates with Type, Size and Age coloring and identifies selection and snapshot-change colors. The legend describes the underlying list/minimap colors; neon shaders stylize them, and Cyberpunk's building accents are path-derived rather than type or size indicators. The Activity panel and legend share the right overlay region and replace one another.
