@@ -2,7 +2,7 @@ name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v0.6.6', 'v0.6.6-*']
+    tags: ['v0.6.7', 'v0.6.7-*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -64,11 +64,11 @@ jobs:
           install -m 755 native/install-native.sh native/uninstall-native.sh package/
           find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
           ldd package/fsv-ng
-          tar -czf fsv-ng-0.6.6-linux-x64.tar.gz -C package .
+          tar -czf fsv-ng-0.6.7-linux-x64.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux
-          path: fsv-ng-0.6.6-linux-x64.tar.gz
+          path: fsv-ng-0.6.7-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
@@ -98,11 +98,11 @@ jobs:
             $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
             Copy-Item $_.FullName "package/licenses/raylib-$name"
           }
-          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.6.6-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.6.7-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: native-windows
-          path: fsv-ng-0.6.6-windows-x64.zip
+          path: fsv-ng-0.6.7-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -118,19 +118,19 @@ jobs:
           path: dist
       - name: Source and checksums
         run: |
-          git archive --format=tar.gz --prefix=fsv-ng-0.6.6-source/ -o dist/fsv-ng-0.6.6-source.tar.gz HEAD
+          git archive --format=tar.gz --prefix=fsv-ng-0.6.7-source/ -o dist/fsv-ng-0.6.7-source.tar.gz HEAD
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
       - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.6.6
+          tag=v0.6.7
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; will not overwrite."
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
-            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.6.6 (native preview)" --notes "Surface-mounted filesystem signage in all four themes; remove floating labels."
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.6.7 (native preview)" --notes "Unified Orbit/Fly navigation, elevated walking and adaptive graphics performance."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.6.6 (native preview)" --notes "Surface-mounted filesystem signage in all four themes; remove floating labels."
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.6.7 (native preview)" --notes "Unified Orbit/Fly navigation, elevated walking and adaptive graphics performance."
           fi

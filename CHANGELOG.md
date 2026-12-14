@@ -1,3 +1,11 @@
+## 0.6.7 — unified navigation and performance
+
+- Merge Orbit and Fly into one camera; wheel translates along the view direction without a focus-distance limit, plus keyboard flight and fine Ctrl+wheel.
+- Walk mode supports unlimited user-controlled altitude, collision-aware elevated travel and surface landing.
+- Cache bloom and minimap; reduce bloom samples from 17 to five, discard unchanged snapshots, reuse metadata atlases, right-size atlas allocation and precompute TreeV links.
+- Auto/High/Balanced/Fast render quality with adaptive scene resolution, reduced shadow sampling at lower settings, and FPS/resolution feedback.
+- Add navigation and elevated-walking regression tests; preserve all four themes and signage.
+
 ## 0.6.6 — architectural signage
 
 - Remove all screen-space floating file and directory labels, including selected-object labels.
