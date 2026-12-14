@@ -1,4 +1,4 @@
-# FSV-NG 0.7.1 — native preview
+# FSV-NG 0.7.2 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -75,9 +75,9 @@ WASD and Space/Q default to twice the v0.6.8 keyboard speed in both Orbit/Fly an
 
 The Legend (K) button and K key toggle a compact color legend. It updates with Type, Size and Age coloring and identifies selection and snapshot-change colors. The legend describes the underlying list/minimap colors; neon shaders stylize them, and Cyberpunk's building accents are path-derived rather than type or size indicators. The Activity panel and legend share the right overlay region and replace one another.
 
-### Additional visualizations and navigation (0.7.1)
+### Additional visualizations and navigation (0.7.2)
 
-Radial is a 3D sunburst treemap: the root is at the center, successive levels occupy concentric rings, and angular widths reflect observed cumulative logical sizes with a small minimum-share allowance. Topology is a separate parent-to-child graph with one node per displayed entry, root first and connected branches extending to the deepest scanned leaves. It ignores the MapV/TreeV/Radial depth setting and displays up to the existing 1,800-node render cap; a large scan may therefore have omitted leaves. All four layouts support Classic, Neon Grid, Data City and Cyberpunk. Radial uses faceted sectors and collision-aware walking; live changes update immediately rather than interpolating sector shapes.
+Radial is a 3D sunburst treemap: the root is at the center, successive levels occupy concentric rings, and angular widths reflect observed cumulative logical sizes with a small minimum-share allowance. Topology is a radial network graph: the root sits at the center, directories and files occupy discrete nodes on successive depth rings, and straight links trace real parent-child relationships. Subtree angular intervals and adaptive ring spacing spread branches outward without fabricated connections. Fit opens a near-overhead snowflake view. It ignores the MapV/TreeV/Radial depth setting and displays up to the existing 1,800-node render cap; a large scan may therefore have omitted leaves. All four layouts support Classic, Neon Grid, Data City and Cyberpunk. Radial uses faceted sectors and collision-aware walking. Each annular rooftop has one planar metadata plaque, with the first character toward the outer rim and the last toward the center. The central disk uses a single fixed centered plaque; narrow sectors may require close-up zoom. The orientation does not follow the camera. Radial live changes update immediately rather than interpolating sector shapes.
 
 In Orbit/Fly, point at a surface and scroll to smoothly pan and zoom toward or away from that point. The viewing direction stays fixed: the camera translates sideways/up/down and along its viewing axis, without automatically changing yaw or pitch. Rapid wheel ticks accumulate. Ctrl+wheel gives smaller steps; over empty space the ground or focal plane is used. Walk retains its wheel speed control. WASD remains unrestricted in Orbit/Fly.
 

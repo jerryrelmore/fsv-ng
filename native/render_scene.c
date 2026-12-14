@@ -41,7 +41,7 @@ static const char *fs =
 "}\n"
 "vec3 metadata(vec2 uvTile,vec2 local){\n"
 " if(hasAtlas==0||any(lessThan(local,vec2(0)))||any(greaterThan(local,vec2(1))))return vec3(0);\n"
-" float index=uvTile.y*32.0+uvTile.x;\n"
+" float index=uvTile.y*32.0+mod(uvTile.x,64.0);\n"
 " float cols=floor(atlasSize.x/tileSize.x);\n"
 " vec2 tile=vec2(mod(index,cols),floor(index/cols));\n"
 " vec2 texel=tile*tileSize+vec2(.5)+local*(tileSize-1.0);\n"
@@ -55,6 +55,8 @@ static const char *fs =
 " return v.y<0.0?vec2(1.0)-f:f;\n"
 "}\n"
 "vec2 panel_uv(vec2 f,vec3 N,float margin){\n"
+" // Radial plaques already have planar, inward-facing coordinates.\n"
+" if(uv.x>=128.0)return f;\n"
 " // Use derivatives of the original, continuous face coordinates to estimate\n"
 " // world dimensions; rotate the roof only AFTER taking derivatives.\n"
 " vec2 world=abs(N.y)>.5?p.xz:vec2(abs(N.x)>.5?p.z:p.x,p.y);\n"
@@ -177,7 +179,7 @@ static const char *fs =
 " rgb+=tint*(rim*.88+halo*(theme==2?.065:.19));\n"
 " return rgb;\n"
 "}\n"
-"void main(){vec3 N=normalize(n);if(theme!=0){vec3 rgb=neon(N);float fog=smoothstep(sceneSpan*.7,sceneSpan*3.5,length(eye-p))*.75;finalColor=vec4(mix(rgb,theme==3?vec3(.015,.022,.038):vec3(.002,.005,.013),theme==3?fog*.70:fog),1.0);return;}vec3 L=normalize(-lightDir);float nd=max(dot(N,L),0.0);float vis=1.0;\n"
+"void main(){if(uv.x>=128.0&&hasAtlas==0)discard;vec3 N=normalize(n);if(theme!=0){vec3 rgb=neon(N);float fog=smoothstep(sceneSpan*.7,sceneSpan*3.5,length(eye-p))*.75;finalColor=vec4(mix(rgb,theme==3?vec3(.015,.022,.038):vec3(.002,.005,.013),theme==3?fog*.70:fog),1.0);return;}vec3 L=normalize(-lightDir);float nd=max(dot(N,L),0.0);float vis=1.0;\n"
 "if(useShadow!=0){vec4 q=lightVP*vec4(p,1.0);vec3 s=q.xyz/q.w*.5+.5;if(all(greaterThanEqual(s,vec3(0.0)))&&all(lessThanEqual(s,vec3(1.0)))){float b=max(.00018*(1.0-nd),.000045);float z=0.0;if(perfLevel==0){for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)z+=s.z-b<=texture(shadowMap,s.xy+vec2(i,j)*invRes).r?1.0:0.0;vis=z/9.0;}else{for(int i=0;i<2;i++)for(int j=0;j<2;j++)z+=s.z-b<=texture(shadowMap,s.xy+(vec2(i,j)-.5)*invRes).r?1.0:0.0;vis=z*.25;}}}\n"
 "float ambient=.34+.18*(N.y*.5+.5);vec3 V=normalize(eye-p);vec3 H=normalize(L+V);float spec=pow(max(dot(N,H),0.0),32.0)*nd*.13*vis;vec3 rgb=c.rgb*(ambient+.64*nd*vis)+vec3(spec);if(uv.x>=0.0)rgb=plaque(rgb,N,uv-2.0*floor(uv/2.0),vec3(0),ambient+.64*nd*vis);float fog=smoothstep(sceneSpan*1.0,sceneSpan*4.0,length(eye-p))*.42;finalColor=vec4(mix(rgb,vec3(.055,.080,.115),fog),c.a);}\n"
 "";
@@ -222,22 +224,30 @@ for(int k=0;k<4;k++){face_axes(n.x,n.y,n.z,v[k].x,v[k].y,v[k].z,&u[k],&t[k]);lo=
 int order[]={0,1,2,0,2,3};for(int k=0;k<6;k++){int z=order[k];vert(i,v[z],n,col,(u[z]-lo)/fmaxf(.00001f,hi-lo),(t[z]-top)/fmaxf(.00001f,bottom-top));}}
 static void cube(int *i,const Block*b,Color col){if(theme_id==3&&b->node>=0&&data_scan&&b->node<data_scan->count){col.a=path_color_key(data_scan->nodes[b->node].path);}int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
 if(b->segments){
+ float sign_u=tile_u,sign_v=tile_v;
  for(int s=0;s<b->segments;s++){PolarPoint q[4];radial_quad(b,s,q);Vector3 low[4],high[4];
   for(int k=0;k<4;k++){low[k]=(Vector3){q[k].x,y,q[k].z};high[k]=(Vector3){q[k].x,Y,q[k].z};}
+  tile_u=-4.f;tile_v=0;
   face(i,high[0],high[3],high[2],high[1],(Vector3){0,1,0},col);
+  tile_u=sign_u;tile_v=sign_v;
   face(i,low[0],low[1],low[2],low[3],(Vector3){0,-1,0},col);
   for(int k=0;k<4;k++){int j=(k+1)%4;Vector3 n=Vector3Normalize((Vector3){q[j].z-q[k].z,0,q[k].x-q[j].x});
    if((k==0&&s>0)||(k==2&&s+1<b->segments)||(b->inner==0&&k==3))face(i,low[k],low[k],low[k],low[k],n,col);
    else face(i,low[k],high[k],high[j],low[j],n,col);
   }
- }return;
+ }/* One fixed plaque per sector, not one per roof facet. */
+ PolarPoint q[4];radial_label_quad(b,q);const int order[6]={0,1,2,0,2,3};
+ const float u[4]={0,0,1,1},v[4]={0,1,1,0};
+ tile_u=tile>=0?sign_u+128.f:-4.f;tile_v=sign_v;
+ for(int k=0;k<6;k++){int j=tile>=0&&have_shader?order[k]:0;vert(i,(Vector3){q[j].x,Y+.006f,q[j].z},(Vector3){0,1,0},col,u[j],v[j]);}
+ return;
 }
 Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h={x,Y,Z};
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
 face(i,a,e,f,bb,(Vector3){0,0,-1},col);face(i,d,c,g,h,(Vector3){0,0,1},col);
 face(i,a,d,h,e,(Vector3){-1,0,0},col);face(i,bb,f,g,c,(Vector3){1,0,0},col);}
 void renderer_rebuild(const Block*b,int n,SceneColor color,float xmin,float xmax,float zmin,float zmax){revision++;
-int vertices=6;for(int i=0;i<n;i++)vertices+=36*(b[i].segments?b[i].segments:1);int reuse=have_mesh&&mesh.vertexCount==vertices;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
+int vertices=6;for(int i=0;i<n;i++)vertices+=b[i].segments?36*b[i].segments+6:36;int reuse=have_mesh&&mesh.vertexCount==vertices;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
 center=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};span=fmaxf(12,fmaxf(xmax-xmin,zmax-zmin));float max_y=0;for(int i=0;i<n;i++)max_y=fmaxf(max_y,b[i].y+b[i].h/2);span=fmaxf(span,max_y*1.5f);center.y=max_y*.25f;
 if(!reuse){mesh.vertexCount=vertices;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);mesh.texcoords=MemAlloc(mesh.vertexCount*2*sizeof(float));}
 if(!mesh.vertices||!mesh.normals||!mesh.colors||!mesh.texcoords){if(mesh.vertices)MemFree(mesh.vertices);if(mesh.normals)MemFree(mesh.normals);if(mesh.colors)MemFree(mesh.colors);if(mesh.texcoords)MemFree(mesh.texcoords);memset(&mesh,0,sizeof mesh);return;}

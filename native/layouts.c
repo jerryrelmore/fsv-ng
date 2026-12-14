@@ -10,6 +10,29 @@ void radial_quad(const Block*b,int seg,PolarPoint q[4]){
  q[2]=(PolarPoint){b->outer*(float)cos(c),b->outer*(float)sin(c)};
  q[3]=(PolarPoint){b->inner*(float)cos(c),b->inner*(float)sin(c)};
 }
+/* One inscribed planar sign per sector. Positive text-X points inward;
+ * positive text-Y is a proper rotation, never a reflection. */
+void radial_label_quad(const Block*b,PolarPoint q[4]){
+ float a=b->start+b->sweep*.5f,rx=cosf(a),rz=sinf(a);
+ float right_x=-rx,right_z=-rz,down_x=rz,down_z=-rx;
+ float cx=0,cz=0,hw,hh;
+ if(b->inner<=0){
+  /* The central disk has no preferred inward axis. */
+  right_x=1;right_z=0;down_x=0;down_z=1;
+  hw=b->outer*.76f;hh=hw*.5f;
+ }else{
+  float mid=(b->inner+b->outer)*.5f,band=b->outer-b->inner;
+  cx=mid*rx;cz=mid*rz;
+  float inner_safe=b->inner+band*.08f;
+  float outer_safe=b->outer*cosf(b->sweep/(2.f*b->segments))-band*.04f;
+  hw=fmaxf(0,fminf(band*.40f,outer_safe-mid));
+  hh=fminf(hw*.5f,inner_safe*tanf(fminf(b->sweep*.45f,1.40f)));
+  hw=hh*2.f;
+  hw=fmaxf(0,fminf(hw,sqrtf(fmaxf(0,outer_safe*outer_safe-hh*hh))-mid));hh=hw*.5f;
+ }
+ const float sx[4]={-1,-1,1,1},sy[4]={-1,1,1,-1};
+ for(int i=0;i<4;i++)q[i]=(PolarPoint){cx+sx[i]*hw*right_x+sy[i]*hh*down_x,cz+sx[i]*hw*right_z+sy[i]*hh*down_z};
+}
 static void sector(Block*b,int node,float r0,float r1,double a,double span,float h){
  *b=(Block){0};b->node=node;b->y=h*.5f;b->h=h;b->inner=r0;b->outer=r1;b->start=(float)a;b->sweep=(float)span;
  b->segments=(int)ceil(span/(TAU/32));if(b->segments<1)b->segments=1;if(b->segments>32)b->segments=32;
@@ -66,21 +89,34 @@ float radial_ray(const Block*b,float x,float y,float z,float dx,float dy,float d
   if(ok&&hi>=0){float t=lo>=0?lo:hi;if(t<best)best=t;}
  }return best;
 }
-/* Breadth-first prefix: every visible node has its visible parent.
- * Allocate non-overlapping subtree widths bottom-up; lay out top-down.
- * Depth is the actual scanned hierarchy, not the MapV depth selector. */
-typedef struct {int node,parent,level;float width,next,left;} Entry;
+/* Breadth-first visible prefix preserves ancestry. Assign each subtree a
+ * contiguous interval of leaf slots; every node sits at its interval's
+ * midpoint on a depth ring. Expand ring spacing to avoid crowding. */
+typedef struct {int node,parent,level,leaves,used;double first,angle;} Entry;
 int topology_layout(Scan*s,Block*b,int max,int uniform){
  if(!s||!s->count||max<1)return 0;
  Entry *e=calloc((size_t)max,sizeof *e);if(!e)return 0;
  int n=1;e[0].node=0;e[0].parent=-1;
  for(int i=0;i<n&&n<max;i++)for(int j=s->nodes[e[i].node].first;j>=0&&n<max;j=s->nodes[j].next){e[n].node=j;e[n].parent=i;e[n].level=e[i].level+1;n++;}
- for(int i=n-1;i>=0;i--){e[i].width=fmaxf(4.8f,e[i].width);if(e[i].parent>=0)e[e[i].parent].width+=e[i].width;}
- e[0].left=-e[0].width*.5f;
- for(int i=0;i<n;i++){
-  if(e[i].parent>=0){Entry*p=&e[e[i].parent];e[i].left=p->left+p->next;p->next+=e[i].width;}
-  Node*v=&s->nodes[e[i].node];float w=v->kind==F_DIR?3.6f:2.7f,h=height(v->size,v->kind,uniform);
-  b[i]=(Block){e[i].left+e[i].width*.5f,h*.5f,e[i].level*12.f,w,h,3.6f,e[i].node};
+ for(int i=n-1;i>=0;i--){if(!e[i].leaves)e[i].leaves=1;if(e[i].parent>=0)e[e[i].parent].leaves+=e[i].leaves;}
+ for(int i=1;i<n;i++){
+  Entry *p=e+e[i].parent;e[i].first=p->first+p->used;p->used+=e[i].leaves;
+  e[i].angle=TAU*(e[i].first+e[i].leaves*.5)/e[0].leaves-TAU*.25;
+ }
+ float radius=0;
+ for(int i=0;i<n;){
+  int end=i+1;while(end<n&&e[end].level==e[i].level)end++;
+  if(e[i].level){
+   double gap=TAU;
+   for(int j=i+1;j<end;j++)gap=fmin(gap,e[j].angle-e[j-1].angle);
+   if(end-i>1)gap=fmin(gap,TAU+e[i].angle-e[end-1].angle);
+   double min_radius=end-i>1?5.6/(2*sin(fmax(1e-6,fmin(gap,TAU*.5))*.5)):0;
+   radius=fmaxf(radius+12.f,(float)min_radius);
+  }
+  for(int j=i;j<end;j++){
+   Node*v=s->nodes+e[j].node;float w=j==0?5.5f:v->kind==F_DIR?3.6f:2.7f,h=height(v->size,v->kind,uniform);
+   b[j]=(Block){radius*(float)cos(e[j].angle),h*.5f,radius*(float)sin(e[j].angle),w,h,w,e[j].node};
+  }i=end;
  }
  free(e);return n;
 }

@@ -1,3 +1,9 @@
+## 0.7.2 — radial signage and snowflake topology
+
+- One inward-reading, planar roof plaque per radial sector; fixed world-space orientation across all themes and a centered root plaque.
+- Replace linear topology with radial root-centered network, real parent-child links, subtree angular allocation and adaptive ring spacing. Fit opens a near-overhead view; the minimap includes network links.
+- Add geometry regression tests for plaque handedness and containment, and a six-branch network fixture.
+
 ## 0.7.1 — fixed-angle cursor zoom
 
 - Replace rotating auto-focus with smoothly eased camera-plane panning and axial zoom. Scroll input never modifies yaw or pitch.
