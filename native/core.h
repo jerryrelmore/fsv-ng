@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #define PATH_CAP 4096
-#define SCAN_CAP 50000
+#define SCAN_CAP 250000
 typedef enum {F_DIR,FILE_NODE,LINK,OTHER} Kind;
 typedef struct {char *name,*path;uint64_t size,mtime;int parent,first,last,next,depth,partial;Kind kind;} Node;
 typedef struct {Node *nodes;int count,cap,partial;char root[PATH_CAP],error[256];} Scan;

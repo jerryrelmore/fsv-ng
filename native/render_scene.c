@@ -40,6 +40,7 @@ int renderer_init(void){light_dir=Vector3Normalize(light_dir);shader=LoadShaderF
 plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
 make_shadow();return have_shader;}
 int renderer_has_shader(void){return have_shader;}
+int renderer_has_shadow(void){return shadow_ok;}
 void renderer_shadows(int q){if(q==quality)return;quality=q;make_shadow();shadow_dirty=1;}
 static void vert(int *at,Vector3 v,Vector3 n,Color c){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=255;}
 static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}vert(i,a,n,col);vert(i,b,n,col);vert(i,c,n,col);vert(i,a,n,col);vert(i,c,n,col);vert(i,d,n,col);}
@@ -55,11 +56,13 @@ mesh.vertexCount=n*36+6;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemA
 if(!mesh.vertices||!mesh.normals||!mesh.colors){if(mesh.vertices)MemFree(mesh.vertices);if(mesh.normals)MemFree(mesh.normals);if(mesh.colors)MemFree(mesh.colors);memset(&mesh,0,sizeof mesh);return;}
 int at=0;float r=span*.67f,y=-.025f;face(&at,(Vector3){center.x-r,y,center.z-r},(Vector3){center.x-r,y,center.z+r},(Vector3){center.x+r,y,center.z+r},(Vector3){center.x+r,y,center.z-r},(Vector3){0,1,0},(Color){41,52,66,255});
 for(int i=0;i<n;i++)cube(&at,&b[i],color(b[i].node));UploadMesh(&mesh,false);have_mesh=1;shadow_dirty=1;}
-void renderer_draw(Camera3D camera){
-if(!have_mesh)return;
+void renderer_prepare(Camera3D camera){
+(void)camera;if(!have_mesh)return;
 rlSetClipPlanes(.05,fmaxf(1000,span*12));
 if(have_shader&&shadow_ok&&shadow_dirty){Camera3D sun={0};sun.target=center;sun.position=Vector3Subtract(center,Vector3Scale(light_dir,span*1.8f));sun.up=(Vector3){0,1,0};sun.fovy=span*2.1f;sun.projection=CAMERA_ORTHOGRAPHIC;
 BeginTextureMode(sm);ClearBackground(WHITE);BeginMode3D(sun);Matrix view=rlGetMatrixModelview(),proj=rlGetMatrixProjection();DrawMesh(mesh,plain,MatrixIdentity());EndMode3D();EndTextureMode();light_vp=MatrixMultiply(view,proj);shadow_dirty=0;}
+}
+void renderer_draw(Camera3D camera){if(!have_mesh)return;
 if(have_shader){int enabled=shadow_ok;float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
 if(enabled){int slot=10;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(sm.depth.id);rlSetUniform(map_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}}
 BeginMode3D(camera);DrawMesh(mesh,have_shader?lit:plain,MatrixIdentity());EndMode3D();}

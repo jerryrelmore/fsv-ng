@@ -21,12 +21,20 @@ jobs:
       - run: cmake --build build -j 2
       - run: ctest --test-dir build --output-on-failure
       - name: Graphical smoke test
-        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/fsv-ng --smoke-test native
+        run: |
+          mkdir -p smoke-fixture/Documents/Reports smoke-fixture/Photos smoke-fixture/Software/bin smoke-fixture/Downloads
+          printf 'FSV smoke test\n' > smoke-fixture/Documents/notes.txt
+          truncate -s 25K smoke-fixture/Documents/Reports/report.pdf
+          truncate -s 2M smoke-fixture/Photos/photo.jpg
+          truncate -s 12M smoke-fixture/Software/bin/program
+          truncate -s 80M smoke-fixture/Downloads/archive.zip
+          truncate -s 1K smoke-fixture/small.txt
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/fsv-ng --smoke-test smoke-fixture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linux-visual-smoke
-          path: fsv-native-smoke.png
+          path: fsv-native-*.png
           if-no-files-found: warn
       - name: Package Linux
         run: |
