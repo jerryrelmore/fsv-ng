@@ -1,4 +1,4 @@
-# FSV-NG 0.6.7 — native preview
+# FSV-NG 0.6.8 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -53,3 +53,7 @@ ctest --test-dir build --output-on-failure
 On Windows use MSVC, CMake and vcpkg with `libssh2[openssl]:x64-windows-static` and its CMake toolchain. CI builds both binaries, runs core and filesystem notification tests, exercises localhost SFTP on Linux, checks embedded VLC video decoding, the user-level installer/uninstaller and captures MapV/TreeV screenshots under Xvfb. CI does not certify actual hardware, codecs or every SSH server; test backups before enabling writes on important systems.
 
 See [LICENSE](LICENSE), [NATIVE-THIRD-PARTY.md](NATIVE-THIRD-PARTY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). The legacy Python source remains for reference only.
+
+### Linux dock integration
+
+The X11/XWayland window class and desktop launcher both use the stable identity `fsv-ng`. The title may include the version without changing this identity. Re-run the installer when upgrading from older releases. If GNOME still has an old launcher cached, close the application and unpin/re-pin FSV-NG from the Applications menu.

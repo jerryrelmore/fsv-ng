@@ -1,3 +1,9 @@
+## 0.6.8 — Linux dock integration
+
+- Use a stable initial GLFW window class (`fsv-ng`), then set the human-readable window title separately.
+- Match the launcher with `StartupWMClass=fsv-ng` to keep the pinned and running GNOME dock icons grouped across versions.
+- Validate the actual X11 window class in the Linux graphical smoke test.
+
 ## 0.6.7 — unified navigation and performance
 
 - Merge Orbit and Fly into one camera; wheel translates along the view direction without a focus-distance limit, plus keyboard flight and fine Ctrl+wheel.

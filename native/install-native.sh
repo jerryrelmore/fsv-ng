@@ -27,6 +27,7 @@ Type=Application
 Name=FSV-NG
 Comment=3D filesystem explorer
 Icon=fsv-ng
+StartupWMClass=fsv-ng
 Exec="$dest/fsv-ng"
 Terminal=false
 Categories=System;FileManager;
