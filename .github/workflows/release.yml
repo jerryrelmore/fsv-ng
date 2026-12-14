@@ -8,18 +8,15 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  linux:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-paramiko libegl1 libgl1 libgl1-mesa-dri
+      - name: Core and syntax checks
         run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-numpy python3-paramiko libegl1 libgl1 libgl1-mesa-dri
-      - name: Core tests
-        run: /usr/bin/python3 -m unittest discover -s tests -v
-      - name: Syntax checks
-        run: |
+          /usr/bin/python3 -m unittest discover -s tests -v
           /usr/bin/python3 -m compileall -q fsvng tests
           for script in install.sh run.sh uninstall.sh publish-github.sh; do bash -n "$script"; done
       - name: Shader checks
@@ -27,9 +24,23 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           EGL_PLATFORM: surfaceless
         run: /usr/bin/python3 tests/check_shaders.py
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r requirements-windows.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q fsvng tests windows_entry.py
+      - run: python -m fsvng --version
+      - name: Test imports
+        run: python -c "from PyQt6.QtOpenGLWidgets import QOpenGLWidget; from PyQt6.QtMultimediaWidgets import QVideoWidget; import moderngl, paramiko"
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [linux, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -44,7 +55,8 @@ jobs:
           name="fsv-ng-$version"
           mkdir -p dist
           git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          git archive --format=zip --prefix="$name-windows-x64/" -o "dist/$name-windows-x64.zip" HEAD
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" && sha256sum "$name-windows-x64.zip" > "$name-windows-x64.zip.sha256")
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

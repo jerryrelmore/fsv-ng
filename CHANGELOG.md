@@ -1,3 +1,10 @@
+## 0.5.1
+
+- GPL-3.0-only licensing, upstream attribution and contribution/security documentation.
+- Windows x64 source installer and launcher, optional local executable build.
+- Windows-safe file preview handles, NTFS junction exclusion, cross-platform tests and Windows mouse-look.
+- GitHub Actions tests on Linux and Windows and publishes platform-specific source packages with checksums.
+
 ## 0.5.0 (includes 0.4.0)
 
 - Live local monitoring, remote polling, snapshot activity log and animated block changes.

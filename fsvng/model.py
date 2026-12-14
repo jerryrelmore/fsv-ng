@@ -5,6 +5,7 @@ from functools import lru_cache
 import os, stat, math, time, colorsys
 from pathlib import Path
 import numpy as np
+from .platform_files import is_reparse
 
 @dataclass(eq=False, slots=True)
 class Node:
@@ -53,7 +54,7 @@ def scan(path, *, limit=100_000, cross_mounts=False, cancelled=lambda:False, pro
                         parent.partial=True; parent.issue='Scan entry limit'; limited=True; break
                     try:
                         s=ent.stat(follow_symlinks=False); mode=s.st_mode
-                        kind='dir' if stat.S_ISDIR(mode) else 'link' if stat.S_ISLNK(mode) else 'file' if stat.S_ISREG(mode) else 'special'
+                        kind='link' if stat.S_ISLNK(mode) or is_reparse(s) else 'dir' if stat.S_ISDIR(mode) else 'file' if stat.S_ISREG(mode) else 'special'
                         n=Node(ent.path,kind,s.st_size if kind!='dir' else 0,s.st_mtime)
                         if kind=='dir':
                             if not cross_mounts and s.st_dev!=st.st_dev:

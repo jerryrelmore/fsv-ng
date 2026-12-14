@@ -58,10 +58,16 @@ class Preview(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'image.png';p.write_bytes(b'abc');self.assertEqual(load(str(p),p.name),('image',b'abc',None));p.touch();os.truncate(p,IMAGE_LIMIT+1)
             with self.assertRaises(ValueError):load(str(p),p.name)
-    def test_symlink_and_fifo(self):
+    def test_symlink(self):
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d);(p/'a').write_text('secret');(p/'link').symlink_to(p/'a');os.mkfifo(p/'pipe')
+            p=Path(d);(p/'a').write_text('secret')
+            try:(p/'link').symlink_to(p/'a')
+            except OSError:self.skipTest('Symlink creation not permitted')
             with self.assertRaises(OSError):load(str(p/'link'),'link.txt')
+    @unittest.skipUnless(hasattr(os,'mkfifo'),'POSIX FIFO test')
+    def test_fifo(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);os.mkfifo(p/'pipe')
             with self.assertRaises(ValueError):load(str(p/'pipe'),'pipe.txt')
     def test_media_category(self):
         self.assertEqual(category('x.mp4'),'media');self.assertEqual(category('x.py'),'text');self.assertEqual(category('x.webp'),'image')

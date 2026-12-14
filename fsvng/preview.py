@@ -2,6 +2,7 @@
 import os, stat, mimetypes, tempfile, shutil
 from .network import is_remote, parse, connect
 from contextlib import contextmanager
+from .platform_files import open_fd
 TEXT_LIMIT=128*1024
 IMAGE_LIMIT=16*1024*1024
 MEDIA_LIMIT=64*1024*1024
@@ -11,7 +12,7 @@ IMAGE_EXT={'.png','.jpg','.jpeg','.webp','.bmp','.gif','.tif','.tiff','.ico'}
 def category(name):
     ext=os.path.splitext(name.lower())[1];mime=mimetypes.guess_type(name)[0] or ''
     if ext in IMAGE_EXT:return 'image'
-    if mime.startswith(('audio/','video/')):return 'media'
+    if ext in {'.mp3','.wav','.flac','.ogg','.m4a','.aac','.mp4','.mkv','.webm','.avi','.mov','.mpeg','.mpg'} or mime.startswith(('audio/','video/')):return 'media'
     if mime.startswith('text/') or ext in TEXT_EXT:return 'text'
     return 'unknown'
 
@@ -25,7 +26,7 @@ def open_regular(path):
                 if not stat.S_ISREG(f.stat().st_mode or 0):raise ValueError('Not a regular file')
                 yield f,f.stat().st_size
     else:
-        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        fd=open_fd(path)
         with os.fdopen(fd,'rb') as f:
             st=os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode):raise ValueError('Not a regular file')

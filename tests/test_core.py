@@ -6,12 +6,14 @@ from fsvng.model import scan, layout, treemap, Node, Box, pick, camera, Cancelle
 class Core(unittest.TestCase):
     def setUp(self):
         self.t=tempfile.TemporaryDirectory();self.p=Path(self.t.name)
-        (self.p/'a').mkdir();(self.p/'a'/'nested').mkdir();(self.p/'a'/'file.bin').write_bytes(b'a'*2000);(self.p/'a'/'nested'/'test.txt').write_bytes(b'b'*31);(self.p/'empty').mkdir();(self.p/'zero').touch();(self.p/'image.png').write_bytes(b'x'*42);(self.p/'loop').symlink_to(self.p,target_is_directory=True)
+        (self.p/'a').mkdir();(self.p/'a'/'nested').mkdir();(self.p/'a'/'file.bin').write_bytes(b'a'*2000);(self.p/'a'/'nested'/'test.txt').write_bytes(b'b'*31);(self.p/'empty').mkdir();(self.p/'zero').touch();(self.p/'image.png').write_bytes(b'x'*42)
+        try:(self.p/'loop').symlink_to(self.p,target_is_directory=True);self.has_link=True
+        except OSError:(self.p/'loop').touch();self.has_link=False
     def tearDown(self):self.t.cleanup()
     def test_scan(self):
         r=scan(self.p);self.assertEqual(r.entries,9);self.assertEqual(r.root.total,2073+os.lstat(self.p/'loop').st_size);self.assertFalse(r.root.partial)
         a=next(n for n in r.root.children if n.name=='a');self.assertEqual(a.total,2031);self.assertEqual(a.count,4)
-        link=next(n for n in r.root.children if n.name=='loop');self.assertEqual(link.kind,'link');self.assertFalse(link.children)
+        link=next(n for n in r.root.children if n.name=='loop');self.assertEqual(link.kind,'link' if self.has_link else 'file');self.assertFalse(link.children)
     def test_limit(self):
         r=scan(self.p,limit=3);self.assertEqual(r.entries,3);self.assertTrue(r.limited);self.assertTrue(r.root.partial)
     def test_cancel(self):

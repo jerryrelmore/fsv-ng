@@ -7,3 +7,6 @@ __pycache__/
 /build/
 *.tar.gz
 *.sha256
+
+*.zip
+*.spec

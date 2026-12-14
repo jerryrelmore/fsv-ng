@@ -1,58 +1,44 @@
-# FSV-NG 0.5.0
+# FSV-NG 0.5.1
 
-Independent, modern reimplementation of the original fsv by Daniel Richard G., targeting Ubuntu 26.04 Desktop. It is not an official upstream release or a byte-for-byte port. No original code or assets are incorporated.
+A native, interactive 3D filesystem explorer for Ubuntu and Windows, inspired by Daniel Richard G.'s original fsv. Independent reimplementation, not an official upstream port; no original code or assets knowingly incorporated.
 
-## Install
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE) [![Test and release](https://github.com/jerryrelmore/fsv-ng/actions/workflows/release.yml/badge.svg)](https://github.com/jerryrelmore/fsv-ng/actions/workflows/release.yml)
 
-### From GitHub
+MapV and TreeV • size-based geometry • shadows • first-person walking and flying • live monitoring • file previews • SSH/SFTP LAN exploration.
 
-After the repository has been published, authenticate with GitHub CLI if the repository is private, then clone a tagged version:
+## Download and install
+
+Get the platform package from [GitHub Releases](https://github.com/jerryrelmore/fsv-ng/releases). OpenGL 3.3 or newer and a current GPU driver are required. Windows support is new; graphical and hardware compatibility are not yet established.
+
+### Ubuntu 26.04 Desktop
 
 ```bash
-sudo apt install git gh
-gh auth login
-gh repo clone jerryrelmore/fsv-ng
+sudo apt install git
+git clone https://github.com/jerryrelmore/fsv-ng.git
 cd fsv-ng
-git checkout v0.5.0
+git checkout v0.5.1
 ./install.sh --deps
-```
-
-Alternatively, download the release tarball and its SHA-256 checksum from GitHub Releases (authenticated for a private repository):
-
-```bash
-gh release download v0.5.0 -R jerryrelmore/fsv-ng -p 'fsv-ng-0.5.0.tar.gz*'
-sha256sum -c fsv-ng-0.5.0.tar.gz.sha256
-tar -xzf fsv-ng-0.5.0.tar.gz
-cd fsv-ng-0.5.0
-./install.sh --deps
-```
-
-To upgrade a clean source clone, close FSV-NG, run `git fetch --tags origin`, check out the desired new release tag, then run `./install.sh --deps`. To remove the installed copy, run `./uninstall.sh` from the clone. The source clone itself can be retained or removed separately.
-
-### Initial repository publication (maintainer only)
-
-From the GitHub-ready archive, authenticate as `jerryrelmore` with `gh auth login`, authorize workflow access with `gh auth refresh -h github.com -s workflow`, configure your Git author name and email if needed, then run `./publish-github.sh`. It creates a private repository by default; `--public` explicitly opts into public visibility. It refuses to overwrite an existing repository. The included workflow runs the core and shader tests on pushes and publishes a source archive and SHA-256 checksum for matching version tags after tests pass. The application itself is unchanged from v0.5.0. No open-source license has been selected; choose one before distributing publicly.
-
-### From a local archive
-
-Extract the archive, then run as your normal desktop user:
-
-```bash
-cd fsv-ng-0.5.0
-./install.sh --deps
-```
-
-This installs Ubuntu packages via sudo, then installs the application under your user account (`~/.local/share/fsv-ng` and `~/.local/bin/fsv-ng`, with XDG_DATA_HOME honored). If apt cannot find packages, enable Ubuntu's Universe repository using `sudo add-apt-repository universe` and retry. No pip, Docker, server, or root-level application runtime is required.
-
-Launch **FSV-NG** from the application menu, or use:
-
-```bash
 ~/.local/bin/fsv-ng
-~/.local/bin/fsv-ng /home
-~/.local/bin/fsv-ng / --limit 200000
 ```
 
-For development or portable use, after installing the dependencies: `./run.sh /path/to/directory`. Relative paths are evaluated from your current working directory. `./uninstall.sh` removes user-level installation files and does not remove shared Ubuntu packages.
+Or extract the release tarball and run the installer. Check the SHA-256 checksum before extracting. Upgrade by checking out the next tag and rerunning the installer. To uninstall, run `./uninstall.sh` from the source directory; shared dependencies are retained. No Docker or root-level runtime is needed.
+
+### Windows 10/11 x64 (initial support)
+
+1. Install 64-bit Python 3.12 from https://www.python.org/downloads/windows/ with the Python Launcher (py.exe).
+2. Download and extract `fsv-ng-0.5.1-windows-x64.zip` into a user-writable folder (e.g. Documents).
+3. Double-click `install-windows.cmd` to install dependencies into a local virtual environment. Internet access is required for pip.
+4. Double-click `run-windows.cmd` to start FSV-NG. Or run `run-windows.cmd C:\Users\Public` from Command Prompt.
+
+This is a Windows-native source package, not a prebuilt standalone executable. Optionally run `build-windows.cmd` after installation to generate `dist\FSV-NG\FSV-NG.exe` locally; keep its accompanying files. The frozen build is experimental and not part of the published release. Uninstall by closing FSV-NG and deleting its extracted directory (provided you have not stored unrelated files there). No administrator rights are needed. To upgrade, extract the next release into a new folder.
+
+To verify a download, run `Get-FileHash .\fsv-ng-0.5.1-windows-x64.zip -Algorithm SHA256` in PowerShell and compare with the adjacent checksum asset.
+
+For LAN access on Windows, use the Windows OpenSSH client to connect once and verify the server fingerprint with the administrator. Set up key authentication using your existing key or a newly generated key; Paramiko uses default keys and supported agents, not arbitrary SSH configuration. Never overwrite existing keys. The location bar accepts `sftp://username@192.168.1.50/data`. NTFS junctions and reparse points are not recursively followed. Qt uses the native Windows watcher with periodic refresh fallback. Windows graphics depend on an OpenGL-capable driver; remote desktop and virtual machines may not supply OpenGL 3.3.
+
+## License and contributions
+
+GPL-3.0-only. See [LICENSE](LICENSE), [third-party dependencies](THIRD_PARTY.md), [contributing](CONTRIBUTING.md) and [security policy](SECURITY.md). No telemetry or remote shell execution is included; application scans and previews are read-only.
 
 ## What's new in 0.5.0 (includes 0.4.0)
 
@@ -109,7 +95,7 @@ Explore either MapV or TreeV at ground level or from the air. Use **Explore** in
 |---|---|
 | Walk / fly forward, left, back, right | W / A / S / D |
 | Turn / look | Mouse drag; left/right arrows turn |
-| Toggle continuous mouse-look | L (X11/XWayland only) |
+| Toggle continuous mouse-look | L (Windows or X11/XWayland) |
 | Ascend / descend in flight | Space / Q |
 | Temporary speed boost | Shift |
 | Adjust movement speed | Wheel or +/- (0.125× to 16×; walk capped at 14 world units/s) |
@@ -120,7 +106,7 @@ Explore either MapV or TreeV at ground level or from the air. Use **Explore** in
 | Release mouse-look / return to orbit | Esc (twice if mouse-look is enabled) |
 | Fit entire scene | F (returns to orbit) |
 
-Continuous mouse-look recenters the pointer using Qt on X11/XWayland; native Wayland falls back to drag-to-look. Losing viewport focus stops movement and releases the pointer. Mouse-look is opt-in, not enabled automatically. Walking follows rendered cuboid tops and handles short steps and taller obstacles approximately; drops are immediate, not simulated gravity. Fly mode is intentionally collision-free and may pass through objects. Scene navigation and relayout respawn the explorer at the root. The minimap relocates to a safe surface (or above it in flight). TreeV connection lines are visual guides, not walkable elevated bridges; the ground is walkable. Movement is expressed in visualization units, not real-world meters. No filesystem writes are introduced.
+Continuous mouse-look recenters the pointer using Qt on Windows or X11/XWayland; native Wayland falls back to drag-to-look. Losing viewport focus stops movement and releases the pointer. Mouse-look is opt-in, not enabled automatically. Walking follows rendered cuboid tops and handles short steps and taller obstacles approximately; drops are immediate, not simulated gravity. Fly mode is intentionally collision-free and may pass through objects. Scene navigation and relayout respawn the explorer at the root. The minimap relocates to a safe surface (or above it in flight). TreeV connection lines are visual guides, not walkable elevated bridges; the ground is walkable. Movement is expressed in visualization units, not real-world meters. No filesystem writes are introduced.
 
 ## What's new in 0.2.0
 

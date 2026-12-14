@@ -10,7 +10,7 @@ elif [[ $# -ne 0 ]]; then echo 'Usage: ./install.sh [--deps]' >&2; exit 1; fi
 base="${XDG_DATA_HOME:-$HOME/.local/share}"
 dest="$base/fsv-ng"; bin="$HOME/.local/bin"; applications="$base/applications"
 mkdir -p "$dest" "$bin" "$applications" "$base/icons/hicolor/scalable/apps"
-cp -r fsvng "$dest/"; install -m 755 run.sh "$dest/run.sh"; install -m 644 README.md "$dest/README.md"
+cp -r fsvng "$dest/"; install -m 755 run.sh "$dest/run.sh"; install -m 644 README.md "$dest/README.md"; install -m 644 LICENSE THIRD_PARTY.md "$dest/"
 install -m 644 fsv-ng.svg "$base/icons/hicolor/scalable/apps/fsv-ng.svg"
 # A symlink resolves to the installed application directory in run.sh.
 if [[ -e "$bin/fsv-ng" && ! -L "$bin/fsv-ng" ]]; then echo "$bin/fsv-ng already exists; refusing to replace it." >&2; exit 1; fi

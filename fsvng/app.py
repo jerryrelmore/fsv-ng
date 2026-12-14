@@ -95,7 +95,7 @@ class Window(QMainWindow):
         self.fade=QTimer(self);self.fade.setSingleShot(True);self.fade.setInterval(8000);self.fade.timeout.connect(self.clear_recent)
         if self.live_action.isChecked():self.poll.start()
         self.progress=QProgressBar();self.progress.setMaximumWidth(200);self.progress.hide();self.cancel_btn=QPushButton('Cancel scan');self.cancel_btn.clicked.connect(self.cancel);self.cancel_btn.hide();self.statusBar().addPermanentWidget(self.progress);self.statusBar().addPermanentWidget(self.cancel_btn);self.update_actions();self.update_legend();QTimer.singleShot(0,lambda:self.start_scan(path))
-    def about(self):QMessageBox.about(self,'About FSV-NG',f'FSV-NG {__version__}\nIndependent, read-only reimplementation inspired by Daniel Richard G.’s fsv.\nQt 6 / OpenGL 3.3 / Python.')
+    def about(self):QMessageBox.about(self,'About FSV-NG',f'FSV-NG {__version__}\nIndependent, read-only reimplementation inspired by Daniel Richard G.’s fsv.\nQt 6 / OpenGL 3.3 / Python.\nLicensed under GNU GPL version 3.')
     def toggle_labels(self,on):self.view.labels=on;self.view.update()
     def gl_failed(self,msg):
         self.statusBar().showMessage(msg);print(msg,file=sys.stderr)

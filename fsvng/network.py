@@ -41,7 +41,8 @@ def connect(remote):
     client=paramiko.SSHClient()
     try:
         client.load_system_host_keys()
-        if os.path.isfile('/etc/ssh/ssh_known_hosts'):client.load_system_host_keys('/etc/ssh/ssh_known_hosts')
+        system_hosts = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'ssh', 'ssh_known_hosts') if os.name == 'nt' else '/etc/ssh/ssh_known_hosts'
+        if os.path.isfile(system_hosts):client.load_system_host_keys(system_hosts)
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
         client.connect(remote.host,port=remote.port,username=remote.user,timeout=8,banner_timeout=8,auth_timeout=8,allow_agent=True,look_for_keys=True)
         with client.open_sftp() as sftp:

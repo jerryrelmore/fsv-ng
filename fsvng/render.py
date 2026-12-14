@@ -224,8 +224,8 @@ class View(QOpenGLWidget):
     def toggle_look(self):
         if self.mouse_look:self.release_look();return
         if self.nav=="orbit":return
-        if QGuiApplication.platformName()!='xcb':
-            self.warning.emit('Pointer-lock look requires X11/XWayland; use drag-to-look on native Wayland.');return
+        if QGuiApplication.platformName() not in ('xcb','windows'):
+            self.warning.emit('Pointer-recentered look requires Windows or X11/XWayland; use drag-to-look on native Wayland.');return
         self.setFocus(); self.mouse_look=True; self.setMouseTracking(True); self.setCursor(Qt.CursorShape.BlankCursor)
         QCursor.setPos(self.mapToGlobal(self.rect().center())); self.update()
     def focusOutEvent(self,e):
