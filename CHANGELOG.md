@@ -1,3 +1,10 @@
+## 0.6.3 — Cyberpunk and readable Data City
+
+- Fourth theme: Cyberpunk, with multicolored neon signs, illuminated windows, dark architectural surfaces and stylized wet pavement.
+- Sharper Data City metadata: adaptive high-resolution tiles, larger and fewer facade panels, bright white lettering, restrained bloom and preserved panel aspect.
+- Real scanned filesystem names on Cyberpunk signs; stable path-derived color accents.
+- Theme preference supports all four modes; CI captures eight visualization combinations.
+
 ## 0.6.2 — visual themes
 
 - Classic, Neon Grid and Data City materials, theme-aware UI palette, viewport-only glow and circuit-board floor patterns.

@@ -2,7 +2,7 @@ name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v0.6.2', 'v0.6.2-*']
+    tags: ['v0.6.3', 'v0.6.3-*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -32,7 +32,7 @@ jobs:
           truncate -s 80M smoke-fixture/Downloads/archive.zip
           truncate -s 1K smoke-fixture/small.txt
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/fsv-ng --smoke-test smoke-fixture
-          for theme in classic grid city; do for layout in mapv treev; do test -s "fsv-native-$theme-$layout.png"; done; done
+          for theme in classic grid city cyberpunk; do for layout in mapv treev; do test -s "fsv-native-$theme-$layout.png"; done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,11 +62,11 @@ jobs:
           install -m 755 native/install-native.sh native/uninstall-native.sh package/
           find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
           ldd package/fsv-ng
-          tar -czf fsv-ng-0.6.2-linux-x64.tar.gz -C package .
+          tar -czf fsv-ng-0.6.3-linux-x64.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux
-          path: fsv-ng-0.6.2-linux-x64.tar.gz
+          path: fsv-ng-0.6.3-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
@@ -96,11 +96,11 @@ jobs:
             $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
             Copy-Item $_.FullName "package/licenses/raylib-$name"
           }
-          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.6.2-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.6.3-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: native-windows
-          path: fsv-ng-0.6.2-windows-x64.zip
+          path: fsv-ng-0.6.3-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -116,19 +116,19 @@ jobs:
           path: dist
       - name: Source and checksums
         run: |
-          git archive --format=tar.gz --prefix=fsv-ng-0.6.2-source/ -o dist/fsv-ng-0.6.2-source.tar.gz HEAD
+          git archive --format=tar.gz --prefix=fsv-ng-0.6.3-source/ -o dist/fsv-ng-0.6.3-source.tar.gz HEAD
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
       - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.6.2
+          tag=v0.6.3
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; will not overwrite."
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
-            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.6.2 (native preview)" --notes "Three native visual themes, including Data City panels generated from real filesystem metadata."
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.6.3 (native preview)" --notes "Four visual themes, sharper Data City metadata and colorful Cyberpunk signage."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.6.2 (native preview)" --notes "Three native visual themes, including Data City panels generated from real filesystem metadata."
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.6.3 (native preview)" --notes "Four visual themes, sharper Data City metadata and colorful Cyberpunk signage."
           fi

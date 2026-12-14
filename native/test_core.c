@@ -34,4 +34,4 @@ CHECK(_putenv_s("USERPROFILE","fsv-test-dir")==0);
 #else
 CHECK(setenv("HOME","fsv-test-dir",1)==0);
 #endif
-CHECK(theme_load()==0);CHECK(theme_save(2));CHECK(theme_load()==2);CHECK(theme_save(1));CHECK(theme_load()==1);CHECK(!theme_save(3));CHECK(theme_load()==1);remove("fsv-test-dir/.fsv-ng-theme");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}
+CHECK(theme_load()==0);CHECK(theme_save(2));CHECK(theme_load()==2);CHECK(theme_save(1));CHECK(theme_load()==1);CHECK(theme_save(3));CHECK(theme_load()==3);CHECK(!theme_save(4));CHECK(theme_load()==3);remove("fsv-test-dir/.fsv-ng-theme");RMDIR("fsv-test-dir");close_core();puts("Native core checks passed.");return 0;}

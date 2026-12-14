@@ -1,4 +1,4 @@
-# FSV-NG 0.6.2 — native preview
+# FSV-NG 0.6.3 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -14,13 +14,13 @@ Get the platform binary and SHA256SUMS from [GitHub Releases](https://github.com
 
 ## Visual themes
 
-Click **Theme** in the top toolbar or press **T** (outside text fields) to cycle Classic, Neon Grid and Data City. The selected theme is saved in the user's home directory (`.fsv-ng-theme`). `--theme classic`, `--theme grid`, or `--theme city` temporarily overrides the saved choice.
+Click **Theme** in the top toolbar or press **T** (outside text fields) to cycle Classic, Neon Grid, Data City and Cyberpunk. The selected theme is saved in the user's home directory (`.fsv-ng-theme`). `--theme classic`, `--theme grid`, `--theme city`, or `--theme cyberpunk` temporarily overrides the saved choice.
 
-Classic preserves the existing shaded look. Neon Grid uses emissive cyan/amber edges and luminous grid lines. Data City uses blue/white metadata panels, purple/blue circuit-like floor traces, and a viewport-only glow effect. Each rendered object's panel is generated from its real scanned name, type and logical size; directory panels show up to three immediate child names, and file panels show their parent. Long names are shortened to fit; full names remain in the inspector. The themes do not read file contents or change layout, size scaling, selection, collision or file operations. The data atlas is generated locally and refreshed with the scan; no movie imagery or external textures are shipped. If atlas allocation fails, the city still renders without data panels. Neon themes replace conventional shadow lighting with emissive materials. View the effect close-up in Walk or Fly mode.
+Classic preserves the existing shaded look. Neon Grid uses emissive cyan/amber edges and luminous grid lines. Data City uses blue/white metadata panels, purple/blue circuit-like floor traces, and a viewport-only glow effect. Each rendered object's panel is generated from its real scanned name, type and logical size; directory panels show up to three immediate child names, and file panels show their parent. Long names are shortened to fit; full names remain in the inspector. Data City now uses adaptive higher-resolution metadata panels (up to 256 × 128 pixels per tile), brighter white text, cyan secondary text, aspect-correct panels, fewer repeats and reduced bloom. Cyberpunk adds varied cyan, magenta, red, amber, green, blue and white lighting; stable path-derived building accents, illuminated window patterns, real filename signage and stylized wet-pavement light streaks (not geometric reflections). The themes do not read file contents or change layout, size scaling, selection, collision or file operations. The data atlas is generated locally and refreshed with the scan; no movie imagery or external textures are shipped. If atlas allocation fails, the city still renders without data panels. Neon themes replace conventional shadow lighting with emissive materials. View the effect close-up in Walk or Fly mode.
 
 ## What's new
 
-Version 0.6.2 adds a blinking insertion caret to the focused location field. The caret reappears on editing and long paths retain their visible ending.
+Version 0.6.1 added a blinking insertion caret to the focused location field. The caret reappears on editing and long paths retain their visible ending.
 
 - Native local file notification through Linux inotify (up to 1,024 directory watches) and Windows subtree change notifications, with a 700 ms debounce and a 30-second polling fallback. Remote SFTP still polls. Snapshots are compared; additions/deletions are suppressed when the relevant scan is globally incomplete.
 - Animated block creation, removal, movement and resizing over ~420 ms; walking updates immediately to keep collision geometry consistent. Shadows are temporarily disabled during a transition, then cached again. Animation can be disabled in File actions.
