@@ -1,4 +1,5 @@
 #ifndef _WIN32
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "core.h"
@@ -28,6 +29,7 @@
 #include <sys/time.h>
 #include <netdb.h>
 #include <signal.h>
+#include <sys/syscall.h>
 #define DUP strdup
 #define CLOSE_SOCKET close
 #endif
@@ -205,7 +207,86 @@ wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;DWORD a=GetFileAttributesW(w
 struct stat st;if(lstat(p,&st)||!S_ISREG(st.st_mode))return 0;pid_t pid=fork();if(pid==0){execlp("xdg-open","xdg-open",p,(char*)NULL);_exit(127);}return pid>0;
 #endif
 }
-struct Job{char path[PATH_CAP];int cap;Scan*result;int preview,ok;unsigned char *image;int image_len;char text[16384],error[256];
+/* The application never overwrites an existing destination. Directory removal
+ * is deliberately non-recursive. All remote operations use SFTP only. */
+typedef struct {int remote;Conn conn;Remote r;LIBSSH2_SFTP_HANDLE *h;
+#ifdef _WIN32
+HANDLE local;
+#else
+int local;
+#endif
+} Stream;
+static int stream_open(Stream*t,const char*p,int writing,char*err,size_t en){
+memset(t,0,sizeof *t);t->remote=!strncmp(p,"sftp://",7);
+if(t->remote){if(!parse_remote(p,&t->r)){snprintf(err,en,"Invalid SFTP path");return 0;}if(!ssh(&t->r,&t->conn,err,en))return 0;
+LIBSSH2_SFTP_ATTRIBUTES a={0};if(!writing&&(libssh2_sftp_lstat(t->conn.f,t->r.path,&a)||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(a.permissions)!=FILE_NODE)){snprintf(err,en,"Source is not a regular remote file");disconnect(&t->conn);return 0;}
+t->h=libssh2_sftp_open(t->conn.f,t->r.path,writing?LIBSSH2_FXF_WRITE|LIBSSH2_FXF_CREAT|LIBSSH2_FXF_EXCL:LIBSSH2_FXF_READ,0600);
+if(!t->h){snprintf(err,en,writing?"Cannot create remote destination exclusively":"Cannot read remote source");disconnect(&t->conn);return 0;}return 1;}
+#ifdef _WIN32
+wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP)){snprintf(err,en,"Invalid local path");return 0;}
+t->local=CreateFileW(w,writing?GENERIC_WRITE:GENERIC_READ,writing?0:FILE_SHARE_READ,NULL,writing?CREATE_NEW:OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+if(t->local!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;if(GetFileType(t->local)==FILE_TYPE_DISK&&GetFileInformationByHandle(t->local,&a)&&!(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))return 1;CloseHandle(t->local);}
+#else
+t->local=open(p,writing?O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC:O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);
+if(t->local>=0){struct stat st;if(!fstat(t->local,&st)&&S_ISREG(st.st_mode))return 1;close(t->local);}
+#endif
+snprintf(err,en,writing?"Cannot create local destination exclusively":"Cannot read regular local file");return 0;}
+static int stream_read(Stream*t,char*b,int n){
+if(t->remote)return (int)libssh2_sftp_read(t->h,b,(size_t)n);
+#ifdef _WIN32
+DWORD got=0;return ReadFile(t->local,b,(DWORD)n,&got,NULL)?(int)got:-1;
+#else
+ssize_t k;do{k=read(t->local,b,(size_t)n);}while(k<0&&errno==EINTR);return (int)k;
+#endif
+}
+static int stream_write(Stream*t,const char*b,int n){while(n){int k;
+if(t->remote)k=(int)libssh2_sftp_write(t->h,b,(size_t)n);
+else{
+#ifdef _WIN32
+DWORD got=0;k=WriteFile(t->local,b,(DWORD)n,&got,NULL)?(int)got:-1;
+#else
+ssize_t x;do{x=write(t->local,b,(size_t)n);}while(x<0&&errno==EINTR);k=(int)x;
+#endif
+}if(k<=0)return 0;b+=k;n-=k;}return 1;}
+static int stream_close(Stream*t){if(t->remote){int ok=libssh2_sftp_close(t->h)==0;disconnect(&t->conn);return ok;}
+#ifdef _WIN32
+return CloseHandle(t->local)!=0;
+#else
+return close(t->local)==0;
+#endif
+}
+static int same_remote(const Remote*a,const Remote*b){return a->port==b->port&&!strcmp(a->host,b->host)&&!strcmp(a->user,b->user);}
+static int valid_leaf(const char*p){size_t n=strlen(p);if(!n||p[n-1]=='/'||p[n-1]=='\\')return 0;const char*q=strrchr(p,'/'),*r=strrchr(p,'\\');if(!q||(r&&r>q))q=r;q=q?q+1:p;return strcmp(q,".")&&strcmp(q,"..");}
+int file_operation(FileOp op,const char*src,const char*dst,Kind expected,char*err,size_t en){
+if(!src||!*src||!valid_leaf(src)||(op==OP_COPY||op==OP_RENAME)&&(!dst||!*dst||!valid_leaf(dst)||!strcmp(src,dst))){snprintf(err,en,"Invalid source or destination path");return 0;}
+if(op==OP_COPY||op==OP_CREATE){Stream in,out;int copy=op==OP_COPY;if(copy&&!stream_open(&in,src,0,err,en))return 0;if(!stream_open(&out,copy?dst:src,1,err,en)){if(copy)stream_close(&in);return 0;}int ok=1;if(copy){char buf[65536];for(;;){int k=stream_read(&in,buf,sizeof buf);if(k<0){ok=0;break;}if(!k)break;if(!stream_write(&out,buf,k)){ok=0;break;}}stream_close(&in);}if(!stream_close(&out))ok=0;snprintf(err,en,ok?"File operation complete":"Transfer failed; an incomplete destination may remain");return ok;}
+int remote_path=!strncmp(src,"sftp://",7);
+if(remote_path){Remote r,d;Conn c;if(!parse_remote(src,&r)||(op==OP_RENAME&&(!parse_remote(dst,&d)||!same_remote(&r,&d)))){snprintf(err,en,"Rename requires paths on the same SSH account");return 0;}if(!ssh(&r,&c,err,en))return 0;int ok=0;LIBSSH2_SFTP_ATTRIBUTES a={0};
+if(op==OP_MKDIR)ok=libssh2_sftp_mkdir(c.f,r.path,0700)==0;
+else if(!libssh2_sftp_lstat(c.f,r.path,&a)&&(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)&&remote_kind(a.permissions)==expected&&(expected==FILE_NODE||expected==F_DIR)){
+if(op==OP_DELETE)ok=(expected==F_DIR?libssh2_sftp_rmdir(c.f,r.path):libssh2_sftp_unlink(c.f,r.path))==0;
+if(op==OP_RENAME){LIBSSH2_SFTP_ATTRIBUTES b={0};int absent=libssh2_sftp_lstat(c.f,d.path,&b)!=0&&libssh2_sftp_last_error(c.f)==LIBSSH2_FX_NO_SUCH_FILE;if(absent)ok=libssh2_sftp_rename_ex(c.f,r.path,(unsigned)strlen(r.path),d.path,(unsigned)strlen(d.path),0)==0;}}
+disconnect(&c);snprintf(err,en,ok?"SFTP operation complete":"SFTP operation refused or failed (permissions, existing destination, or nonempty folder)");return ok;}
+if(op==OP_RENAME&&!strncmp(dst,"sftp://",7)){snprintf(err,en,"Use Copy for transfers between devices");return 0;}
+int ok=0;
+#ifdef _WIN32
+wchar_t a[PATH_CAP],b[PATH_CAP];if(!wide(src,a,PATH_CAP))return 0;
+if(op==OP_MKDIR)ok=CreateDirectoryW(a,NULL)!=0;
+else {DWORD attrs=GetFileAttributesW(a);if(attrs!=INVALID_FILE_ATTRIBUTES&&kind(attrs)==expected&&(expected==FILE_NODE||expected==F_DIR)){
+if(op==OP_DELETE)ok=(expected==F_DIR?RemoveDirectoryW(a):DeleteFileW(a))!=0;
+if(op==OP_RENAME&&wide(dst,b,PATH_CAP))ok=MoveFileExW(a,b,0)!=0;}}
+#else
+struct stat st;if(op==OP_MKDIR)ok=mkdir(src,0700)==0;
+else if(!lstat(src,&st)&&kind(st.st_mode)==expected&&(expected==FILE_NODE||expected==F_DIR)){
+if(op==OP_DELETE)ok=(expected==F_DIR?rmdir(src):unlink(src))==0;
+#ifdef SYS_renameat2
+if(op==OP_RENAME)ok=syscall(SYS_renameat2,AT_FDCWD,src,AT_FDCWD,dst,1)==0;
+#endif
+}
+#endif
+snprintf(err,en,ok?"Local operation complete":"Operation refused or failed (permissions, existing destination, or nonempty folder)");return ok;
+}
+struct Job{char path[PATH_CAP],dest[PATH_CAP];FileOp op;Kind kind;int cap;Scan*result;int preview,ok;unsigned char *image;int image_len;char text[16384],error[256];
 #ifdef _WIN32
 HANDLE thread;
 #else
@@ -213,9 +294,10 @@ pthread_t thread;atomic_int done;
 #endif
 };
 static void work(Job*j){
-if(j->preview==2){size_t got=0,cap=16*1024*1024+1;j->image=malloc(cap);if(!j->image){snprintf(j->error,sizeof j->error,"Out of memory");return;}
+if(j->preview==4){j->ok=file_operation(j->op,j->path,j->dest,j->kind,j->error,sizeof j->error);return;}
+if(j->preview==2||j->preview==3){size_t got=0,cap=(j->preview==2?16:64)*1024*1024+1;j->image=malloc(cap);if(!j->image){snprintf(j->error,sizeof j->error,"Out of memory");return;}
 j->ok=read_data(j->path,(char*)j->image,cap,&got,j->error,sizeof j->error);
-if(got>=cap){j->ok=0;snprintf(j->error,sizeof j->error,"Image exceeds 16 MiB preview limit");}
+if(got>=cap){j->ok=0;snprintf(j->error,sizeof j->error,"Media exceeds bounded preview limit");}
 if(!j->ok){free(j->image);j->image=NULL;}else j->image_len=(int)got;
 }else if(j->preview)j->ok=read_text(j->path,j->text,sizeof j->text,j->error,sizeof j->error);else j->result=scan_path(j->path,j->cap);}
 #ifdef _WIN32
@@ -223,13 +305,14 @@ static DWORD WINAPI worker(LPVOID a){Job*j=a;work(j);return 0;}
 #else
 static void*worker(void*a){Job*j=a;work(j);atomic_store(&j->done,1);return NULL;}
 #endif
-static Job*start_job(const char*p,int cap,int preview){Job*j=calloc(1,sizeof *j);if(!j)return NULL;if(!cp(j->path,sizeof j->path,p)){free(j);return NULL;}j->cap=cap;j->preview=preview;
+static Job*start_job_full(const char*p,int cap,int preview,FileOp op,const char*dst,Kind k){Job*j=calloc(1,sizeof *j);if(!j)return NULL;if(!cp(j->path,sizeof j->path,p)){free(j);return NULL;}j->cap=cap;j->preview=preview;j->op=op;j->kind=k;if(dst&&!cp(j->dest,sizeof j->dest,dst)){free(j);return NULL;}
 #ifdef _WIN32
 j->thread=CreateThread(NULL,0,worker,j,0,NULL);if(!j->thread){free(j);return NULL;}
 #else
 atomic_init(&j->done,0);if(pthread_create(&j->thread,NULL,worker,j)){free(j);return NULL;}
 #endif
 return j;}
+static Job*start_job(const char*p,int cap,int preview){return start_job_full(p,cap,preview,0,NULL,OTHER);}
 Job*job_start(const char*p,int cap){return start_job(p,cap,0);}
 Job*preview_start(const char*p){return start_job(p,0,1);}
 Job*image_start(const char*p){return start_job(p,0,2);}
@@ -263,3 +346,14 @@ WaitForSingleObject(j->thread,INFINITE);CloseHandle(j->thread);
 pthread_join(j->thread,NULL);
 #endif
 unsigned char *p=j->image;*n=j->image_len;if(!p)snprintf(err,en,"%s",*j->error?j->error:"Image read failed");free(j);return p;}
+
+Job *media_start(const char*p){return start_job(p,0,3);}
+unsigned char *media_take(Job*j,int*n,char*err,size_t en){return image_take(j,n,err,en);}
+Job *fileop_start(FileOp op,const char*s,const char*d,Kind k){return start_job_full(s,0,4,op,d,k);}
+int fileop_take(Job*j,char*out,size_t n){if(!j)return 0;
+#ifdef _WIN32
+WaitForSingleObject(j->thread,INFINITE);CloseHandle(j->thread);
+#else
+pthread_join(j->thread,NULL);
+#endif
+int ok=j->ok;snprintf(out,n,"%s",*j->error?j->error:"Operation failed");free(j);return ok;}

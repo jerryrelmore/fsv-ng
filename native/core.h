@@ -29,5 +29,11 @@ Job *image_start(const char*);
 unsigned char *image_take(Job*,int*,char*,size_t);
 int read_text(const char*,char*,size_t,char*,size_t);
 int open_local(const char*);
+typedef enum {OP_COPY=1,OP_MKDIR,OP_CREATE,OP_RENAME,OP_DELETE} FileOp;
+Job *fileop_start(FileOp op,const char *source,const char *dest,Kind kind);
+int fileop_take(Job*,char*,size_t);
+Job *media_start(const char*);
+unsigned char *media_take(Job*,int*,char*,size_t);
+int file_operation(FileOp,const char*,const char*,Kind,char*,size_t);
 void size_text(uint64_t,char*,size_t);
 #endif
