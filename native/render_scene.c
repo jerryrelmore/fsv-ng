@@ -31,7 +31,7 @@ static const char *fs =
 "}\n"
 "vec3 neon(vec3 N){\n"
 " bool ground=uv.x< -1.0&&uv.x>=-2.0;bool mapped=uv.x>=0.0;\n"
-" vec2 f=mapped?uv-2.0*floor(uv/2.0):vec2(fract(uv.x),uv.y);\n"
+" vec2 f=mapped?uv-2.0*floor(uv/2.0):vec2(uv.x< -2.0?uv.x+4.0:uv.x+2.0,uv.y);\n"
 " vec2 d=min(f,1.0-f);\n"
 " float edge=min(d.x,d.y);\n"
 " float aa=max(max(fwidth(f.x),fwidth(f.y)),.00001);\n"
@@ -134,7 +134,7 @@ for(int i=0;i<tile_count;i++){Node*v=&data_scan->nodes[tile_nodes[i]];int x=(i%3
 DrawRectangleLines(x+2,y+2,124,60,(Color){0,0,100,255});DrawLine(x+5,y+15,x+122,y+15,(Color){0,140,0,255});
 atlas_text(v->name,x+5,y+4,118,(Color){255,0,0,255});
 snprintf(buf,sizeof buf,"%s %s%s",v->kind==F_DIR?"DIR":v->kind==FILE_NODE?"FILE":v->kind==LINK?"LINK":"OTHER",v->partial?">= ":"",sz);atlas_text(buf,x+5,y+18,118,(Color){0,255,0,255});
-if(v->kind==F_DIR){int j=v->first,k=0;for(;j>=0&&k<3;j=data_scan->nodes[j].next,k++)atlas_text(data_scan->nodes[j].name,x+5,y+30+k*10,118,(Color){255,0,0,255});if(k==0)atlas_text("(empty / no entries)",x+5,y+30,118,(Color){0,200,0,255});}
+if(v->kind==F_DIR){int j=v->first,k=0;for(;j>=0&&k<3;j=data_scan->nodes[j].next,k++)atlas_text(data_scan->nodes[j].name,x+5,y+30+k*10,118,(Color){255,0,0,255});if(k==0)atlas_text(v->partial?"(scan incomplete)":"(empty directory)",x+5,y+30,118,(Color){0,200,0,255});}
 else if(v->parent>=0){atlas_text("PARENT",x+5,y+30,118,(Color){0,180,0,255});atlas_text(data_scan->nodes[v->parent].name,x+5,y+41,118,(Color){255,0,0,255});}
 }
 EndTextureMode();atlas_ready=1;}

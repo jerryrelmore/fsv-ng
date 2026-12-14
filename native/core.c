@@ -384,3 +384,14 @@ if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD done=0;if(GetFile
 int fd=open(path,O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);if(fd>=0){struct stat a;if(!fstat(fd,&a)&&S_ISREG(a.st_mode)&&a.st_size<(PATH_CAP+1)*PROFILE_CAP)ok=write(fd,line,(size_t)len)==len;close(fd);}
 #endif
 snprintf(err,en,ok?"LAN location saved":"Could not save LAN location");return ok;}
+
+/* Theme is a single ASCII digit in a user-owned, non-followed regular file. */
+int theme_load(void){char p[PATH_CAP],b[8],e[64];size_t got=0;if(!join(p,sizeof p,home_path(),".fsv-ng-theme")||!read_data(p,b,sizeof b,&got,e,sizeof e)||got!=2||b[1]!='\n'||b[0]<'0'||b[0]>'2')return 0;return b[0]-'0';}
+int theme_save(int id){char p[PATH_CAP],b[2]={(char)('0'+id),'\n'};if(id<0||id>2||!join(p,sizeof p,home_path(),".fsv-ng-theme"))return 0;int ok=0;
+#ifdef _WIN32
+wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;HANDLE h=CreateFileW(w,GENERIC_WRITE,0,NULL,OPEN_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD n=0;if(GetFileType(h)==FILE_TYPE_DISK&&GetFileInformationByHandle(h,&a)&&!(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))ok=WriteFile(h,b,2,&n,NULL)&&n==2&&SetEndOfFile(h);CloseHandle(h);}
+#else
+int fd=open(p,O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);if(fd>=0){struct stat st;if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_nlink==1)ok=write(fd,b,2)==2&&!ftruncate(fd,2);close(fd);}
+#endif
+return ok;}

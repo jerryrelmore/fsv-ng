@@ -1,3 +1,10 @@
+## 0.6.2 — visual themes
+
+- Classic, Neon Grid and Data City materials, theme-aware UI palette, viewport-only glow and circuit-board floor patterns.
+- Data City panels generated from actual filesystem metadata, including directory child names and file parent names.
+- Theme toolbar control, T shortcut, command-line selection and saved user preference.
+- CI captures both MapV and TreeV for each theme and checks the Data City atlas initializes.
+
 ## 0.6.1
 
 - Add a blinking insertion caret to the focused location bar; restart the blink on editing and keep the caret visible at the end of long UTF-8 paths.

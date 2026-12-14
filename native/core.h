@@ -36,6 +36,8 @@ Job *media_start(const char*);
 unsigned char *media_take(Job*,int*,char*,size_t);
 int file_operation(FileOp,const char*,const char*,Kind,char*,size_t);
 #define PROFILE_CAP 8
+int theme_load(void);
+int theme_save(int id);
 int profiles_load(char paths[PROFILE_CAP][PATH_CAP]);
 int profile_save(const char *path,char *err,size_t en);
 void size_text(uint64_t,char*,size_t);
