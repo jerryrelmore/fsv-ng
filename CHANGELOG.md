@@ -2,7 +2,7 @@
 
 - Shared C11 implementation using raylib and libssh2; no Python runtime.
 - Native Linux and Windows x64 binary release pipeline; Linux smoke test and both-platform core tests.
-- Native MapV/TreeV, size heights, movement, minimap, background scanning, SFTP browsing, polling, local text preview.
+- Native MapV/TreeV, size heights, movement, minimap, background scanning, SFTP browsing, polling, background local/remote text preview.
 - Feature parity is incomplete; retain legacy source for reference.
 
 ## 0.5.1

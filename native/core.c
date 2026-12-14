@@ -180,7 +180,13 @@ if(dep>1)for(int j=s->nodes[i].first;j>=0&&*n<max;j=s->nodes[j].next)if(s->nodes
 int make_layout(Scan*s,Block*b,int max,int dep,int tr,int u){if(!s||!s->count||max<=0)return 0;int n=0;if(tr){float c=0;tree(s,b,&n,max,0,&c,0,dep,u);}else{float w=fminf(180,fmaxf(28,sqrtf((float)s->count)*2.2f)),h=height(s->nodes[0].size,F_DIR,u);put(b,&n,max,0,0,0,0,w,h,w);map(s,b,&n,max,0,0,h,0,w*.94f,w*.94f,dep,u);}return n;}
 void size_text(uint64_t b,char*out,size_t n){const char*u[]={"B","KiB","MiB","GiB","TiB","PiB","EiB"};double v=(double)b;int i=0;while(v>=1024&&i<6){v/=1024;i++;}snprintf(out,n,i?"%.1f %s":"%.0f %s",v,u[i]);}
 int read_text(const char*p,char*out,size_t n,char*err,size_t en){
-if(n<2)return 0;size_t got=0;if(!strncmp(p,"sftp://",7)){snprintf(err,en,"Remote preview is not yet implemented in the native edition");return 0;}
+if(n<2)return 0;size_t got=0;if(!strncmp(p,"sftp://",7)){
+Remote r;Conn c;if(!parse_remote(p,&r)){snprintf(err,en,"Invalid SFTP path");return 0;}if(!ssh(&r,&c,err,en))return 0;
+LIBSSH2_SFTP_ATTRIBUTES a={0};if(libssh2_sftp_lstat(c.f,r.path,&a)||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(a.permissions)!=FILE_NODE){snprintf(err,en,"Not a regular remote file");disconnect(&c);return 0;}
+LIBSSH2_SFTP_HANDLE*h=libssh2_sftp_open(c.f,r.path,LIBSSH2_FXF_READ,0);if(!h){snprintf(err,en,"Cannot open remote file");disconnect(&c);return 0;}
+while(got<n-1){int k=(int)libssh2_sftp_read(h,out+got,n-1-got);if(k<0){snprintf(err,en,"Remote read failed");libssh2_sftp_close(h);disconnect(&c);return 0;}if(!k)break;got+=(size_t)k;}
+libssh2_sftp_close(h);disconnect(&c);
+}else{
 #ifdef _WIN32
 wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;HANDLE h=CreateFileW(w,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,NULL);
 if(h==INVALID_HANDLE_VALUE){snprintf(err,en,"Cannot open file");return 0;}BY_HANDLE_FILE_INFORMATION a;DWORD k=0;
@@ -188,6 +194,7 @@ if(GetFileType(h)!=FILE_TYPE_DISK||!GetFileInformationByHandle(h,&a)||(a.dwFileA
 #else
 int fd=open(p,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);struct stat a;if(fd<0||fstat(fd,&a)||!S_ISREG(a.st_mode)){if(fd>=0)close(fd);snprintf(err,en,"Not a regular readable file");return 0;}while(got<n-1){ssize_t k=read(fd,out+got,n-1-got);if(k<0&&errno==EINTR)continue;if(k<0){close(fd);snprintf(err,en,"Read failed");return 0;}if(!k)break;got+=(size_t)k;}close(fd);
 #endif
+}
 for(size_t i=0;i<got;i++){unsigned char c=out[i];if(!c||(c<32&&c!='\n'&&c!='\r'&&c!='\t')){snprintf(err,en,"Binary file: open with the default application");return 0;}}out[got]=0;return 1;}
 int open_local(const char*p){if(!strncmp(p,"sftp://",7))return 0;
 #ifdef _WIN32
@@ -196,7 +203,7 @@ wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;DWORD a=GetFileAttributesW(w
 struct stat st;if(lstat(p,&st)||!S_ISREG(st.st_mode))return 0;pid_t pid=fork();if(pid==0){execlp("xdg-open","xdg-open",p,(char*)NULL);_exit(127);}return pid>0;
 #endif
 }
-struct Job{char path[PATH_CAP];int cap;Scan*result;
+struct Job{char path[PATH_CAP];int cap;Scan*result;int preview,ok;char text[16384],error[256];
 #ifdef _WIN32
 HANDLE thread;
 #else
@@ -204,17 +211,19 @@ pthread_t thread;atomic_int done;
 #endif
 };
 #ifdef _WIN32
-static DWORD WINAPI worker(LPVOID a){Job*j=a;j->result=scan_path(j->path,j->cap);return 0;}
+static DWORD WINAPI worker(LPVOID a){Job*j=a;if(j->preview)j->ok=read_text(j->path,j->text,sizeof j->text,j->error,sizeof j->error);else j->result=scan_path(j->path,j->cap);return 0;}
 #else
-static void*worker(void*a){Job*j=a;j->result=scan_path(j->path,j->cap);atomic_store(&j->done,1);return NULL;}
+static void*worker(void*a){Job*j=a;if(j->preview)j->ok=read_text(j->path,j->text,sizeof j->text,j->error,sizeof j->error);else j->result=scan_path(j->path,j->cap);atomic_store(&j->done,1);return NULL;}
 #endif
-Job*job_start(const char*p,int cap){Job*j=calloc(1,sizeof *j);if(!j)return NULL;if(!cp(j->path,sizeof j->path,p)){free(j);return NULL;}j->cap=cap;
+static Job*start_job(const char*p,int cap,int preview){Job*j=calloc(1,sizeof *j);if(!j)return NULL;if(!cp(j->path,sizeof j->path,p)){free(j);return NULL;}j->cap=cap;j->preview=preview;
 #ifdef _WIN32
 j->thread=CreateThread(NULL,0,worker,j,0,NULL);if(!j->thread){free(j);return NULL;}
 #else
 atomic_init(&j->done,0);if(pthread_create(&j->thread,NULL,worker,j)){free(j);return NULL;}
 #endif
 return j;}
+Job*job_start(const char*p,int cap){return start_job(p,cap,0);}
+Job*preview_start(const char*p){return start_job(p,0,1);}
 int job_ready(Job*j){if(!j)return 0;
 #ifdef _WIN32
 return WaitForSingleObject(j->thread,0)==WAIT_OBJECT_0;
@@ -229,3 +238,11 @@ WaitForSingleObject(j->thread,INFINITE);CloseHandle(j->thread);
 pthread_join(j->thread,NULL);
 #endif
 Scan*s=j->result;free(j);return s;}
+
+int preview_take(Job*j,char*out,size_t n){if(!j)return 0;
+#ifdef _WIN32
+WaitForSingleObject(j->thread,INFINITE);CloseHandle(j->thread);
+#else
+pthread_join(j->thread,NULL);
+#endif
+int ok=j->ok;snprintf(out,n,"%s",ok?j->text:*j->error?j->error:"Preview failed");free(j);return ok;}
