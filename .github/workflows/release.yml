@@ -39,7 +39,7 @@ jobs:
       - name: Test imports
         run: python -c "from PyQt6.QtOpenGLWidgets import QOpenGLWidget; from PyQt6.QtMultimediaWidgets import QVideoWidget; import moderngl, paramiko"
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     permissions:
@@ -51,7 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python3 -c 'from fsvng import __version__; print(__version__)')
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$GITHUB_REF_NAME" == "v$version" ]]; fi
+          echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
           name="fsv-ng-$version"
           mkdir -p dist
           git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
@@ -61,8 +62,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; not overwriting published assets."
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            git fetch origin "refs/tags/$tag:refs/tags/$tag"
+            [[ "$(git rev-list -n1 "$tag")" == "$GITHUB_SHA" ]] || { echo "Existing tag points to another commit"; exit 1; }
+            gh release create "$tag" dist/* --verify-tag --title "FSV-NG $tag" --generate-notes
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "FSV-NG $GITHUB_REF_NAME" --generate-notes
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "FSV-NG $tag" --generate-notes
           fi
