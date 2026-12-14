@@ -1,0 +1,34 @@
+## 0.5.0 (includes 0.4.0)
+
+- Live local monitoring, remote polling, snapshot activity log and animated block changes.
+- Read-only SFTP filesystem browsing with verified SSH keys.
+- Local inspector thumbnails, bounded text/image previews, optional Qt audio/video playback and explicit bounded remote media download.
+- Reuse GPU instance buffers where capacity allows; retain camera and selection on refresh.
+- Added 13 regression tests; all 44 core tests and four shader compile/link checks pass. Full desktop and real SSH smoke tests remain outstanding.
+
+# FSV-NG changelog
+
+## 0.2.0
+- Animated camera navigation and smooth zoom; direct mouse drag cancels motion.
+- Clickable, draggable overview with selection and camera direction indicators.
+- Cached directional soft-edged shadow mapping, configurable quality, grid, ambient and specular light, distance haze.
+- Cached layout computations for TreeV.
+- Expanded smoke test to both modes and shadow framebuffer; added five pure geometry tests and optional EGL shader compiler test.
+- No new runtime dependencies or filesystem mutation features.
+
+Validation: 15 unit tests, four shader compile/link checks on Mesa 4.5, Python and shell syntax. Full Qt desktop smoke test not run because PyQt6 and ModernGL are unavailable here.
+
+## 0.3.0
+- First-person walk/fly cameras and a restored orbital overview; camera modes in View menu and Explore toolbar action.
+- WASD, mouse drag or optional X11/XWayland pointer-recentered mouse-look, crosshair selection and activation, altitude controls, configurable speed and temporary boost.
+- Approximate terrain collision, short-step climbing, wall sliding and safe relocation from minimap; flight intentionally ignores block collisions.
+- Focus loss stops movement and releases mouse-look; scene changes reset explorer position. Existing filesystem protections remain.
+- Nine new navigation and collision tests; expanded optional graphical smoke test covers all three camera modes. No new dependencies.
+
+## 0.3.1
+- Both MapV and TreeV use consistent logarithmic file heights by default, including a visible minimum for empty files.
+- Directory platforms vary by scanned descendant size on a shallower, walkable scale. Child boxes rest above their actual parent platform.
+- View → Block height switches between size-based and uniform geometry. Legend reflects the selected mode.
+- Added regression tests for size ordering, cross-mode consistency, nesting, extreme sizes and collision terrain.
+
+Validation: 31 unit tests, all four GLSL shader pairs compiled/linked on Mesa OpenGL 4.5, Python and shell syntax. Full Qt desktop smoke test remains unrun here (PyQt6 and ModernGL unavailable).
