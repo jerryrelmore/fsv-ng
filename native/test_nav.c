@@ -11,5 +11,9 @@ int main(void){
  NavVec b=nav_dolly(a,d,-40);CHECK(EQ(b.x,p.x)&&EQ(b.y,p.y)&&EQ(b.z,p.z));
  CHECK(nav_wheel_step(1,0,0)>0);CHECK(nav_wheel_step(1,10,1)<step);
  CHECK(EQ(nav_speed_multiplier(NAV_SPEED_DEFAULT),2.f));CHECK(EQ(nav_speed_multiplier(0),.5f));CHECK(EQ(nav_speed_multiplier(NAV_SPEED_COUNT-1),8.f));CHECK(nav_speed_step(0,-1)==0);CHECK(nav_speed_step(NAV_SPEED_COUNT-1,1)==NAV_SPEED_COUNT-1);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,1)==4);CHECK(nav_speed_step(NAV_SPEED_DEFAULT,-1)==2);
- puts("Camera dolly and movement speed tests passed.");return 0;
+ NavFocus focus=nav_focus((NavVec){3,4,12},(NavVec){3,0,0},1,0);
+ CHECK(focus.distance<sqrtf(160.f)&&focus.pitch>0&&EQ(focus.yaw,0));
+ NavFocus away=nav_focus((NavVec){3,4,12},(NavVec){3,0,0},-1,0);CHECK(away.distance>sqrtf(160.f));
+ CHECK(nav_focus((NavVec){3,4,12},(NavVec){3,0,0},1,1).distance>focus.distance);
+ puts("Camera dolly, focus and movement speed tests passed.");return 0;
 }

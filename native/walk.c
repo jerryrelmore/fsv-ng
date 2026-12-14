@@ -1,8 +1,10 @@
 #include "walk.h"
+#include "layouts.h"
 #include <math.h>
 #define EPS .0001f
 /* A circular footprint permits corner sliding without square-body snagging. */
 static int near(const Block*b,float x,float z){
+ if(b->segments)return radial_near(b,x,z,WALK_RADIUS-EPS);
  float dx=fmaxf(0,fabsf(x-b->x)-b->w*.5f),dz=fmaxf(0,fabsf(z-b->z)-b->d*.5f);
  return dx*dx+dz*dz<(WALK_RADIUS-EPS)*(WALK_RADIUS-EPS);
 }

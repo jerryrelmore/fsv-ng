@@ -4,6 +4,7 @@
 #endif
 #include "core.h"
 #include "walk.h"
+#include "layouts.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -180,7 +181,7 @@ if(*n>=max)return;int f=0;for(int j=s->nodes[i].first;j>=0&&f<256;j=s->nodes[j].
 int side=(int)ceil(sqrt(f?f:1));float w=fmaxf(5,side*2.3f+2),x=*c+w/2,z=lev*42.f,h=height(s->nodes[i].size,F_DIR,u);*c+=w+4;put(b,n,max,i,x,0,z,w,h,w);if(dep<1)return;
 f=0;for(int j=s->nodes[i].first;j>=0&&f<256&&*n<max;j=s->nodes[j].next)if(s->nodes[j].kind!=F_DIR){put(b,n,max,j,x-w/2+2+(f%side)*2.3f,h,z-w/2+2+(f/side)*2.3f,1.6f,height(s->nodes[j].size,s->nodes[j].kind,u),1.6f);f++;}
 if(dep>1)for(int j=s->nodes[i].first;j>=0&&*n<max;j=s->nodes[j].next)if(s->nodes[j].kind==F_DIR)tree(s,b,n,max,j,c,lev+1,dep-1,u);}
-int make_layout(Scan*s,Block*b,int max,int dep,int tr,int u){if(!s||!s->count||max<=0)return 0;int n=0;if(tr){float c=0;tree(s,b,&n,max,0,&c,0,dep,u);}else{int children=0;for(int i=s->nodes[0].first;i>=0;i=s->nodes[i].next)children++;float w=fminf(140,fmaxf(28,sqrtf((float)children)*5.f)),h=height(s->nodes[0].size,F_DIR,u);put(b,&n,max,0,0,0,0,w,h,w);map(s,b,&n,max,0,0,h,0,w*.94f,w*.94f,dep,u);}return n;}
+int make_layout(Scan*s,Block*b,int max,int dep,int tr,int u){if(!s||!s->count||max<=0)return 0;int n=0;if(tr==LAYOUT_RADIAL)return radial_layout(s,b,max,dep,u);if(tr==LAYOUT_TOPOLOGY)return topology_layout(s,b,max,u);if(tr==LAYOUT_TREE){float c=0;tree(s,b,&n,max,0,&c,0,dep,u);}else{int children=0;for(int i=s->nodes[0].first;i>=0;i=s->nodes[i].next)children++;float w=fminf(140,fmaxf(28,sqrtf((float)children)*5.f)),h=height(s->nodes[0].size,F_DIR,u);put(b,&n,max,0,0,0,0,w,h,w);map(s,b,&n,max,0,0,h,0,w*.94f,w*.94f,dep,u);}return n;}
 void size_text(uint64_t b,char*out,size_t n){const char*u[]={"B","KiB","MiB","GiB","TiB","PiB","EiB"};double v=(double)b;int i=0;while(v>=1024&&i<6){v/=1024;i++;}snprintf(out,n,i?"%.1f %s":"%.0f %s",v,u[i]);}
 static int read_data(const char*p,char*out,size_t n,size_t *length,char*err,size_t en){
 if(n<1)return 0;size_t got=0;if(!strncmp(p,"sftp://",7)){
@@ -206,6 +207,27 @@ int open_local(const char*p){if(!strncmp(p,"sftp://",7))return 0;
 wchar_t w[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;DWORD a=GetFileAttributesW(w);if(a==INVALID_FILE_ATTRIBUTES||kind(a)!=FILE_NODE)return 0;return (INT_PTR)ShellExecuteW(NULL,L"open",w,NULL,NULL,SW_SHOWNORMAL)>32;
 #else
 struct stat st;if(lstat(p,&st)||!S_ISREG(st.st_mode))return 0;pid_t pid=fork();if(pid==0){execlp("xdg-open","xdg-open",p,(char*)NULL);_exit(127);}return pid>0;
+#endif
+}
+/* Resolve only local regular files and directories. Remote paths remain in-app
+ * because a native file manager may not share FSV's SSH connection. */
+int explorer_path(const Scan*s,int id,char*out,size_t cap){
+ if(!s||id<0||id>=s->count)return 0;const Node*v=&s->nodes[id];
+ if(!v->path||!strncmp(v->path,"sftp://",7))return 0;
+ if(v->kind==F_DIR)return cp(out,cap,v->path);
+ if(v->kind==FILE_NODE)return parent_path(v->path,out,cap);
+ return 0;
+}
+int open_directory(const char*p){
+ if(!p||!*p||!strncmp(p,"sftp://",7))return 0;
+#ifdef _WIN32
+ wchar_t w[PATH_CAP],full[PATH_CAP];if(!wide(p,w,PATH_CAP))return 0;
+ DWORD n=GetFullPathNameW(w,PATH_CAP,full,NULL);if(!n||n>=PATH_CAP)return 0;
+ DWORD attrs=GetFileAttributesW(full);if(attrs==INVALID_FILE_ATTRIBUTES||!(attrs&FILE_ATTRIBUTE_DIRECTORY))return 0;
+ return (INT_PTR)ShellExecuteW(NULL,L"open",full,NULL,NULL,SW_SHOWNORMAL)>32;
+#else
+ char *full=realpath(p,NULL);if(!full)return 0;struct stat st;if(stat(full,&st)||!S_ISDIR(st.st_mode)){free(full);return 0;}
+ pid_t pid=fork();if(pid==0){execlp("xdg-open","xdg-open",full,(char*)NULL);_exit(127);}free(full);return pid>0;
 #endif
 }
 /* The application never overwrites an existing destination. Directory removal
