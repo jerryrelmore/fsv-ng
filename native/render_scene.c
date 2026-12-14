@@ -3,29 +3,90 @@
 #include "rlgl.h"
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 
 /* Directional shadow mapping follows the raylib 5.5 shadowmap example
  * by TheManTheMythTheGameDev, zlib/libpng license. The mesh, lighting
  * and cache implementation below are specific to FSV-NG. */
 static const char *vs =
 "#version 330\n"
-"in vec3 vertexPosition;in vec3 vertexNormal;in vec4 vertexColor;\n"
-"uniform mat4 mvp;out vec3 p;out vec3 n;out vec4 c;\n"
-"void main(){p=vertexPosition;n=vertexNormal;c=vertexColor;gl_Position=mvp*vec4(p,1.0);}\n";
+"in vec3 vertexPosition;in vec3 vertexNormal;in vec4 vertexColor;in vec2 vertexTexCoord;\n"
+"uniform mat4 mvp;out vec3 p;out vec3 n;out vec4 c;out vec2 uv;\n"
+"void main(){p=vertexPosition;n=vertexNormal;c=vertexColor;uv=vertexTexCoord;gl_Position=mvp*vec4(p,1.0);}\n"
+"";
 static const char *fs =
 "#version 330\n"
-"in vec3 p;in vec3 n;in vec4 c;out vec4 finalColor;\n"
-"uniform vec3 eye,lightDir;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow;uniform float invRes,sceneSpan;\n"
-"void main(){vec3 N=normalize(n);vec3 L=normalize(-lightDir);float nd=max(dot(N,L),0.0);float vis=1.0;\n"
-"if(useShadow!=0){vec4 q=lightVP*vec4(p,1.0);vec3 s=q.xyz/q.w*.5+.5;"
-"if(all(greaterThanEqual(s,vec3(0.0)))&&all(lessThanEqual(s,vec3(1.0)))){float b=max(.00018*(1.0-nd),.000045);float z=0.0;"
-"for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)z+=s.z-b<=texture(shadowMap,s.xy+vec2(i,j)*invRes).r?1.0:0.0;vis=z/9.0;}}\n"
-"float ambient=.34+.18*(N.y*.5+.5);vec3 V=normalize(eye-p);vec3 H=normalize(L+V);"
-"float spec=pow(max(dot(N,H),0.0),32.0)*nd*.13*vis;"
-"vec3 rgb=c.rgb*(ambient+.64*nd*vis)+vec3(spec);"
-"float fog=smoothstep(sceneSpan*1.0,sceneSpan*4.0,length(eye-p))*.42;"
-"finalColor=vec4(mix(rgb,vec3(.055,.080,.115),fog),c.a);}\n";
-static Shader shader;static Material lit,plain;static Mesh mesh;static RenderTexture2D sm;
+"in vec3 p;in vec3 n;in vec4 c;in vec2 uv;out vec4 finalColor;\n"
+"uniform vec3 eye,lightDir;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow,theme,hasAtlas;uniform sampler2D dataAtlas;uniform float invRes,sceneSpan;\n"
+"float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}\n"
+"float stroke(float d,float w){return 1.0-smoothstep(w,w+max(fwidth(d),.0001),abs(d));}\n"
+"vec3 circuit(vec2 q){\n"
+" vec2 id=floor(q),t=fract(q);if(hash(id)>.5)t.x=1.0-t.x;\n"
+" float a=stroke(t.y-.18,.009)*step(t.x,.62)+stroke(t.x-.62,.009)*step(.18,t.y);\n"
+" float b=stroke(t.y-.30,.006)*step(t.x,.49)+stroke(t.x-.49,.006)*step(.30,t.y);\n"
+" float dotNode=1.0-smoothstep(.025,.045,length(t-vec2(.62,.18)));\n"
+" vec3 trace=mix(vec3(.035,.50,1.0),vec3(.67,.10,1.0),step(.58,hash(id+4.0)));\n"
+" return trace*(a*.93+b*.64+dotNode*.9);\n"
+"}\n"
+"vec3 neon(vec3 N){\n"
+" bool ground=uv.x< -1.0&&uv.x>=-2.0;bool mapped=uv.x>=0.0;\n"
+" vec2 f=mapped?uv-2.0*floor(uv/2.0):vec2(fract(uv.x),uv.y);\n"
+" vec2 d=min(f,1.0-f);\n"
+" float edge=min(d.x,d.y);\n"
+" float aa=max(max(fwidth(f.x),fwidth(f.y)),.00001);\n"
+" float rim=1.0-smoothstep(aa*.6,aa*2.0,edge);\n"
+" float halo=exp(-max(edge,0.0)/max(aa*4.0,.002));\n"
+" vec3 cyan=vec3(.055,.83,1.0),ice=vec3(.55,.92,1.0);\n"
+" float warm=clamp((c.r-c.b+.12)*1.3,0.0,1.0);\n"
+" vec3 tint=mix(cyan,theme==1?vec3(1.0,.42,.085):ice,warm);\n"
+" tint=mix(tint,vec3(.26,1.0,.57),clamp((c.g-max(c.r,c.b))*2.0,0.0,1.0));\n"
+" if(c.r>.65&&c.g<.45&&c.b<.45)tint=vec3(1.0,.15,.26);\n"
+" vec3 rgb=vec3(.003,.010,.023)+tint*.045*(.65+.35*abs(N.z));\n"
+" if(N.y>.5){\n"
+"   if(theme==1){vec2 q=p.xz/2.0,dd=min(fract(q),1.0-fract(q));float g=max(stroke(dd.x,.007),stroke(dd.y,.007));rgb+=cyan*g*.23;}\n"
+"   else rgb+=circuit(p.xz/3.6)*.84;\n"
+"   if(ground)return rgb;\n"
+" }else if(theme==1){\n"
+"   float h=abs(N.x)>.5?p.z:p.x;\n"
+"   float a=stroke(fract(p.y*.38)-.06,.007);\n"
+"   float b=stroke(fract(h*.32)-.5,.004);\n"
+"   rgb+=tint*(a*.34+b*.12);\n"
+" }\n"
+" if(theme==2&&mapped&&hasAtlas!=0){\n"
+"    // UV encodes the integer atlas tile and local face position. Each\n"
+"    // panel shows actual scanned metadata; blank pixels stay blank.\n"
+"    vec2 tile=floor(uv/2.0);\n"
+"    vec2 local=f;\n"
+"    if(N.y>.5){local=(f-vec2(.08,.10))/vec2(.84,.80);}\n"
+"    else {local=(f-vec2(.08,.04))/vec2(.84,.92);}\n"
+"    if(all(greaterThanEqual(local,vec2(0)))&&all(lessThanEqual(local,vec2(1)))){\n"
+"       vec2 texel=tile*vec2(128,64)+vec2(.5)+local*vec2(127,63);\n"
+"       vec2 st=vec2(texel.x/4096.0,1.0-texel.y/4096.0);\n"
+"       vec3 mask=texture(dataAtlas,st).rgb;\n"
+"       rgb+=tint*mask.r*.92+ice*mask.g*.48+vec3(.37,.16,.95)*mask.b*.55;\n"
+"    }\n"
+" }\n"
+" rgb+=tint*(rim*.88+halo*.19);\n"
+" return rgb;\n"
+"}\n"
+"void main(){vec3 N=normalize(n);if(theme!=0){vec3 rgb=neon(N);float fog=smoothstep(sceneSpan*.7,sceneSpan*3.5,length(eye-p))*.75;finalColor=vec4(mix(rgb,vec3(.002,.005,.013),fog),1.0);return;}vec3 L=normalize(-lightDir);float nd=max(dot(N,L),0.0);float vis=1.0;\n"
+"if(useShadow!=0){vec4 q=lightVP*vec4(p,1.0);vec3 s=q.xyz/q.w*.5+.5;if(all(greaterThanEqual(s,vec3(0.0)))&&all(lessThanEqual(s,vec3(1.0)))){float b=max(.00018*(1.0-nd),.000045);float z=0.0;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)z+=s.z-b<=texture(shadowMap,s.xy+vec2(i,j)*invRes).r?1.0:0.0;vis=z/9.0;}}\n"
+"float ambient=.34+.18*(N.y*.5+.5);vec3 V=normalize(eye-p);vec3 H=normalize(L+V);float spec=pow(max(dot(N,H),0.0),32.0)*nd*.13*vis;vec3 rgb=c.rgb*(ambient+.64*nd*vis)+vec3(spec);float fog=smoothstep(sceneSpan*1.0,sceneSpan*4.0,length(eye-p))*.42;finalColor=vec4(mix(rgb,vec3(.055,.080,.115),fog),c.a);}\n"
+"";
+static const char *post_fs =
+"#version 330\n"
+"in vec2 fragTexCoord;in vec4 fragColor;out vec4 finalColor;\n"
+"uniform sampler2D texture0;uniform vec2 invSize;\n"
+"vec3 glow(vec2 uv){vec3 c=texture(texture0,uv).rgb;return c* smoothstep(.40,.83,max(c.r,max(c.g,c.b)));}\n"
+"void main(){vec2 u=fragTexCoord;vec3 c=texture(texture0,u).rgb;vec3 b=vec3(0);\n"
+" for(int i=0;i<8;i++){float a=float(i)*.78539816;vec2 d=vec2(cos(a),sin(a))*invSize;b+=glow(u+d*3.0)*.065+glow(u+d*7.0)*.035;}\n"
+" finalColor=vec4(min(c+b,vec3(1.0)),1.0)*fragColor;}\n"
+"";
+static Shader shader,post_shader;static int theme_id,theme_loc,atlas_loc,atlas_flag_loc,post_size_loc;
+static RenderTexture2D atlas;static int atlas_dirty,atlas_ready;static const Scan *data_scan;static Font data_font;static int *tiles;static int tile_count;static int tile_nodes[2048];
+static float tile_u,tile_v;
+static Material lit,plain;static Mesh mesh;static RenderTexture2D sm;
 static int animating;static unsigned revision;
 static int have_mesh,have_shader,shadow_dirty=1,quality=2048,shadow_ok,eye_loc,light_loc,vp_loc,use_loc,map_loc,res_loc,span_loc;
 static Matrix light_vp;
@@ -38,16 +99,16 @@ rlEnableFramebuffer(sm.id);sm.depth.id=rlLoadTextureDepth(quality,quality,false)
 if(sm.depth.id)rlFramebufferAttach(sm.id,sm.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_TEXTURE2D,0);
 shadow_ok=sm.depth.id&&rlFramebufferComplete(sm.id);rlDisableFramebuffer();if(!shadow_ok)free_shadow();}
 int renderer_init(void){light_dir=Vector3Normalize(light_dir);shader=LoadShaderFromMemory(vs,fs);have_shader=shader.id!=0&&shader.id!=rlGetShaderIdDefault();
-plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
-make_shadow();return have_shader;}
+plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");theme_loc=GetShaderLocation(shader,"theme");atlas_loc=GetShaderLocation(shader,"dataAtlas");atlas_flag_loc=GetShaderLocation(shader,"hasAtlas");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
+post_shader=LoadShaderFromMemory(NULL,post_fs);if(post_shader.id!=rlGetShaderIdDefault()&&post_shader.id)post_size_loc=GetShaderLocation(post_shader,"invSize");make_shadow();return have_shader;}
 void renderer_animation(int enabled){if(animating&&!enabled)shadow_dirty=1;animating=enabled;}
 unsigned renderer_revision(void){return revision;}
 int renderer_has_shader(void){return have_shader;}
 int renderer_has_shadow(void){return shadow_ok;}
 void renderer_shadows(int q){if(q==quality)return;revision++;quality=q;make_shadow();shadow_dirty=1;}
-static void vert(int *at,Vector3 v,Vector3 n,Color c){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=255;}
-static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}vert(i,a,n,col);vert(i,b,n,col);vert(i,c,n,col);vert(i,a,n,col);vert(i,c,n,col);vert(i,d,n,col);}
-static void cube(int *i,const Block*b,Color col){float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
+static void vert(int *at,Vector3 v,Vector3 n,Color c,float u,float t){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=255;mesh.texcoords[2*i]=tile_u+u;mesh.texcoords[2*i+1]=tile_v+t;}
+static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}vert(i,a,n,col,0,1);vert(i,b,n,col,0,0);vert(i,c,n,col,1,0);vert(i,a,n,col,0,1);vert(i,c,n,col,1,0);vert(i,d,n,col,1,1);}
+static void cube(int *i,const Block*b,Color col){int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
 Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h={x,Y,Z};
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
 face(i,a,e,f,bb,(Vector3){0,0,-1},col);face(i,d,c,g,h,(Vector3){0,0,1},col);
@@ -55,18 +116,38 @@ face(i,a,d,h,e,(Vector3){-1,0,0},col);face(i,bb,f,g,c,(Vector3){1,0,0},col);}
 void renderer_rebuild(const Block*b,int n,SceneColor color,float xmin,float xmax,float zmin,float zmax){revision++;
 int reuse=have_mesh&&mesh.vertexCount==n*36+6;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
 center=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};span=fmaxf(12,fmaxf(xmax-xmin,zmax-zmin));float max_y=0;for(int i=0;i<n;i++)max_y=fmaxf(max_y,b[i].y+b[i].h/2);span=fmaxf(span,max_y*1.5f);center.y=max_y*.25f;
-if(!reuse){mesh.vertexCount=n*36+6;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);}
-if(!mesh.vertices||!mesh.normals||!mesh.colors){if(mesh.vertices)MemFree(mesh.vertices);if(mesh.normals)MemFree(mesh.normals);if(mesh.colors)MemFree(mesh.colors);memset(&mesh,0,sizeof mesh);return;}
-int at=0;float r=span*.67f,y=-.025f;face(&at,(Vector3){center.x-r,y,center.z-r},(Vector3){center.x-r,y,center.z+r},(Vector3){center.x+r,y,center.z+r},(Vector3){center.x+r,y,center.z-r},(Vector3){0,1,0},(Color){41,52,66,255});
-for(int i=0;i<n;i++)cube(&at,&b[i],color(b[i].node));if(reuse){UpdateMeshBuffer(mesh,0,mesh.vertices,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,2,mesh.normals,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,3,mesh.colors,mesh.vertexCount*4,0);}else UploadMesh(&mesh,true);have_mesh=1;shadow_dirty=1;}
-void renderer_prepare(Camera3D camera){
+if(!reuse){mesh.vertexCount=n*36+6;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);mesh.texcoords=MemAlloc(mesh.vertexCount*2*sizeof(float));}
+if(!mesh.vertices||!mesh.normals||!mesh.colors||!mesh.texcoords){if(mesh.vertices)MemFree(mesh.vertices);if(mesh.normals)MemFree(mesh.normals);if(mesh.colors)MemFree(mesh.colors);if(mesh.texcoords)MemFree(mesh.texcoords);memset(&mesh,0,sizeof mesh);return;}
+int at=0;tile_u=-2;tile_v=0;float r=span*.67f,y=-.025f;face(&at,(Vector3){center.x-r,y,center.z-r},(Vector3){center.x-r,y,center.z+r},(Vector3){center.x+r,y,center.z+r},(Vector3){center.x+r,y,center.z-r},(Vector3){0,1,0},(Color){41,52,66,255});
+for(int i=0;i<n;i++)cube(&at,&b[i],color(b[i].node));if(reuse){UpdateMeshBuffer(mesh,0,mesh.vertices,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,1,mesh.texcoords,mesh.vertexCount*2*sizeof(float),0);UpdateMeshBuffer(mesh,2,mesh.normals,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,3,mesh.colors,mesh.vertexCount*4,0);}else UploadMesh(&mesh,true);have_mesh=1;shadow_dirty=1;}
+void renderer_theme(int id){if(id<0||id>2)id=0;if(theme_id!=id){theme_id=id;revision++;shadow_dirty=1;}}
+void renderer_data(const Scan*s,const Block*b,int n,Font f){free(tiles);tiles=NULL;data_scan=s;data_font=f;tile_count=0;atlas_dirty=1;atlas_ready=0;if(theme_id!=2||!s||!s->count)return;
+tiles=malloc((size_t)s->count*sizeof(int));if(!tiles)return;for(int i=0;i<s->count;i++)tiles[i]=-1;
+for(int i=0;i<n&&tile_count<2048;i++){int node=b[i].node;if(node>=0&&node<s->count&&tiles[node]<0){tiles[node]=tile_count;tile_nodes[tile_count++]=node;}}}
+static void atlas_text(const char*s,int x,int y,int max,Color ink){char line[1024];snprintf(line,sizeof line,"%s",s);for(char*p=line;*p;p++)if((unsigned char)*p<32)*p=' ';
+size_t n=strlen(line);int clipped=0;while(n&&MeasureTextEx(data_font,line,10,.15f).x>max-8){clipped=1;do{n--;}while(n&&((unsigned char)line[n]&0xc0)==0x80);line[n]=0;}
+if(clipped&&n+3<sizeof line)strcat(line,"...");DrawTextEx(data_font,line,(Vector2){x,y},10,.15f,ink);}
+static void prepare_atlas(void){if(!atlas_dirty||theme_id!=2)return;atlas_dirty=0;atlas_ready=0;if(!data_scan||!tile_count)return;
+if(!atlas.id){atlas=LoadRenderTexture(4096,4096);if(!atlas.id)return;SetTextureFilter(atlas.texture,TEXTURE_FILTER_BILINEAR);}
+BeginTextureMode(atlas);ClearBackground(BLACK);
+for(int i=0;i<tile_count;i++){Node*v=&data_scan->nodes[tile_nodes[i]];int x=(i%32)*128,y=(i/32)*64;char buf[128],sz[40];size_text(v->size,sz,sizeof sz);
+DrawRectangleLines(x+2,y+2,124,60,(Color){0,0,100,255});DrawLine(x+5,y+15,x+122,y+15,(Color){0,140,0,255});
+atlas_text(v->name,x+5,y+4,118,(Color){255,0,0,255});
+snprintf(buf,sizeof buf,"%s %s%s",v->kind==F_DIR?"DIR":v->kind==FILE_NODE?"FILE":v->kind==LINK?"LINK":"OTHER",v->partial?">= ":"",sz);atlas_text(buf,x+5,y+18,118,(Color){0,255,0,255});
+if(v->kind==F_DIR){int j=v->first,k=0;for(;j>=0&&k<3;j=data_scan->nodes[j].next,k++)atlas_text(data_scan->nodes[j].name,x+5,y+30+k*10,118,(Color){255,0,0,255});if(k==0)atlas_text("(empty / no entries)",x+5,y+30,118,(Color){0,200,0,255});}
+else if(v->parent>=0){atlas_text("PARENT",x+5,y+30,118,(Color){0,180,0,255});atlas_text(data_scan->nodes[v->parent].name,x+5,y+41,118,(Color){255,0,0,255});}
+}
+EndTextureMode();atlas_ready=1;}
+int renderer_data_ready(void){return atlas_ready;}
+void renderer_prepare(Camera3D camera){prepare_atlas();
 (void)camera;if(!have_mesh)return;
 rlSetClipPlanes(.05,fmaxf(1000,span*12));
-if(have_shader&&shadow_ok&&shadow_dirty&&!animating){Camera3D sun={0};sun.target=center;sun.position=Vector3Subtract(center,Vector3Scale(light_dir,span*1.8f));sun.up=(Vector3){0,1,0};sun.fovy=span*2.1f;sun.projection=CAMERA_ORTHOGRAPHIC;
+if(have_shader&&shadow_ok&&shadow_dirty&&!animating&&theme_id==0){Camera3D sun={0};sun.target=center;sun.position=Vector3Subtract(center,Vector3Scale(light_dir,span*1.8f));sun.up=(Vector3){0,1,0};sun.fovy=span*2.1f;sun.projection=CAMERA_ORTHOGRAPHIC;
 BeginTextureMode(sm);ClearBackground(WHITE);BeginMode3D(sun);Matrix view=rlGetMatrixModelview(),proj=rlGetMatrixProjection();DrawMesh(mesh,plain,MatrixIdentity());EndMode3D();EndTextureMode();light_vp=MatrixMultiply(view,proj);shadow_dirty=0;}
 }
 void renderer_draw(Camera3D camera){if(!have_mesh)return;
-if(have_shader){int enabled=shadow_ok&&!animating;float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
-if(enabled){int slot=10;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(sm.depth.id);rlSetUniform(map_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}}
+if(have_shader){int enabled=shadow_ok&&!animating&&theme_id==0;int has=theme_id==2&&atlas_ready;SetShaderValue(shader,theme_loc,&theme_id,SHADER_UNIFORM_INT);SetShaderValue(shader,atlas_flag_loc,&has,SHADER_UNIFORM_INT);float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
+if(has){int slot=9;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(atlas.texture.id);rlSetUniform(atlas_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}if(enabled){int slot=10;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(sm.depth.id);rlSetUniform(map_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}}
 BeginMode3D(camera);DrawMesh(mesh,have_shader?lit:plain,MatrixIdentity());EndMode3D();}
-void renderer_close(void){if(have_mesh)UnloadMesh(mesh);free_shadow();if(have_shader){lit.shader=plain.shader;UnloadShader(shader);}UnloadMaterial(lit);UnloadMaterial(plain);}
+void renderer_present(Texture2D tex,Rectangle src,Vector2 pos){int glow=theme_id&&post_shader.id&&post_shader.id!=rlGetShaderIdDefault();if(glow){float inv[2]={1.f/tex.width,1.f/tex.height};SetShaderValue(post_shader,post_size_loc,inv,SHADER_UNIFORM_VEC2);BeginShaderMode(post_shader);}DrawTextureRec(tex,src,pos,WHITE);if(glow)EndShaderMode();}
+void renderer_close(void){free(tiles);if(atlas.id)UnloadRenderTexture(atlas);if(post_shader.id&&post_shader.id!=rlGetShaderIdDefault())UnloadShader(post_shader);if(have_mesh)UnloadMesh(mesh);free_shadow();if(have_shader){lit.shader=plain.shader;UnloadShader(shader);}UnloadMaterial(lit);UnloadMaterial(plain);}
