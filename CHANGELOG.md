@@ -1,3 +1,12 @@
+## 0.6.0 (native preview)
+
+- Restore the original SVG icon and XDG desktop launcher integration.
+- Native audio and optional libVLC 3 video previews; remote media confirmation and 64 MiB bounds.
+- Linux/Windows change notifications and animated geometry; mesh and idle viewport caching.
+- Confirmed local/SFTP single-file transfers, exclusive creation, same-device rename and non-recursive deletion.
+- Two switchable location slots and transfer clipboard.
+- Native watcher and exclusive file-operation regression tests, real loopback SFTP CI, desktop install checks and visual smoke screenshots.
+
 ## 0.5.3 (native corrective preview)
 
 - Restore desktop TrueType typography, spacing, sorted columns, double-click navigation, smoother orbit, and view controls.

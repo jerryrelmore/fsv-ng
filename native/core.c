@@ -153,7 +153,7 @@ Conn c;if(!ssh(r,&c,s->error,sizeof s->error))return;LIBSSH2_SFTP_ATTRIBUTES a={
 if(libssh2_sftp_lstat(c.f,r->path,&a)||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(a.permissions)!=F_DIR){snprintf(s->error,sizeof s->error,"Remote root is not a real directory");goto end;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)goto end;
 for(int i=0;i<s->count;i++){Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=64||s->count==s->cap){partial(s,i);continue;}
-Remote loc;if(!parse_remote(v->path,&loc)){partial(s,i);continue;}LIBSSH2_SFTP_HANDLE*h=libssh2_sftp_opendir(c.f,loc.path);if(!h){partial(s,i);continue;}
+Remote loc;if(!parse_remote(v->path,&loc)){partial(s,i);continue;}LIBSSH2_SFTP_ATTRIBUTES current={0};if(libssh2_sftp_lstat(c.f,loc.path,&current)||!(current.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(current.permissions)!=F_DIR){partial(s,i);continue;}LIBSSH2_SFTP_HANDLE*h=libssh2_sftp_opendir(c.f,loc.path);if(!h){partial(s,i);continue;}
 char name[1024],p[PATH_CAP];for(;;){memset(&a,0,sizeof a);int n=libssh2_sftp_readdir(h,name,sizeof name-1,&a);if(n<=0){if(n<0)partial(s,i);break;}name[n]=0;if(!strcmp(name,".")||!strcmp(name,".."))continue;
 if(strchr(name,'/')||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!join(p,sizeof p,v->path,name)){partial(s,i);continue;}Kind k=remote_kind(a.permissions);
 if(add(s,i,name,p,k,k==FILE_NODE||k==LINK?(uint64_t)a.filesize:0,(uint64_t)a.mtime)<0)break;}libssh2_sftp_closedir(h);}
@@ -256,9 +256,17 @@ return close(t->local)==0;
 #endif
 }
 static int same_remote(const Remote*a,const Remote*b){return a->port==b->port&&!strcmp(a->host,b->host)&&!strcmp(a->user,b->user);}
-static int valid_leaf(const char*p){size_t n=strlen(p);if(!n||p[n-1]=='/'||p[n-1]=='\\')return 0;const char*q=strrchr(p,'/'),*r=strrchr(p,'\\');if(!q||(r&&r>q))q=r;q=q?q+1:p;return strcmp(q,".")&&strcmp(q,"..");}
+static int valid_leaf(const char*p){if(!strncmp(p,"\\\\.\\",4)||!strncmp(p,"//./",4))return 0;size_t n=strlen(p);if(!n||p[n-1]=='/'||p[n-1]=='\\')return 0;const char*q=strrchr(p,'/'),*r=strrchr(p,'\\');if(!q||(r&&r>q))q=r;q=q?q+1:p;return strcmp(q,".")&&strcmp(q,"..");}
+static int safe_local_write_path(const char*p){
+if(!p||!strncmp(p,"sftp://",7))return 1;
+#ifdef _WIN32
+if(!strncmp(p,"\\\\?\\",4)||!strncmp(p,"\\\\.\\",4)||!strncmp(p,"//?/",4)||!strncmp(p,"//./",4))return 0;
+for(int i=0;p[i];i++)if(p[i]==':'&&!(i==1&&isalpha((unsigned char)p[0])))return 0;
+#endif
+return 1;}
 int file_operation(FileOp op,const char*src,const char*dst,Kind expected,char*err,size_t en){
-if(!src||!*src||!valid_leaf(src)||(op==OP_COPY||op==OP_RENAME)&&(!dst||!*dst||!valid_leaf(dst)||!strcmp(src,dst))){snprintf(err,en,"Invalid source or destination path");return 0;}
+if(op<OP_COPY||op>OP_DELETE||!src||!*src||!valid_leaf(src)||((op==OP_COPY||op==OP_RENAME)&&(!dst||!*dst||!valid_leaf(dst)||!strcmp(src,dst)))){snprintf(err,en,"Invalid source or destination path");return 0;}
+if(!safe_local_write_path(src)||!safe_local_write_path(dst)){snprintf(err,en,"Device paths and NTFS alternate streams are not supported");return 0;}
 if(op==OP_COPY||op==OP_CREATE){Stream in,out;int copy=op==OP_COPY;if(copy&&!stream_open(&in,src,0,err,en))return 0;if(!stream_open(&out,copy?dst:src,1,err,en)){if(copy)stream_close(&in);return 0;}int ok=1;if(copy){char buf[65536];for(;;){int k=stream_read(&in,buf,sizeof buf);if(k<0){ok=0;break;}if(!k)break;if(!stream_write(&out,buf,k)){ok=0;break;}}stream_close(&in);}if(!stream_close(&out))ok=0;snprintf(err,en,ok?"File operation complete":"Transfer failed; an incomplete destination may remain");return ok;}
 int remote_path=!strncmp(src,"sftp://",7);
 if(remote_path){Remote r,d;Conn c;if(!parse_remote(src,&r)||(op==OP_RENAME&&(!parse_remote(dst,&d)||!same_remote(&r,&d)))){snprintf(err,en,"Rename requires paths on the same SSH account");return 0;}if(!ssh(&r,&c,err,en))return 0;int ok=0;LIBSSH2_SFTP_ATTRIBUTES a={0};

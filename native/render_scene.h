@@ -8,6 +8,7 @@ void renderer_rebuild(const Block *blocks,int n,SceneColor color,float xmin,floa
 void renderer_prepare(Camera3D camera);
 void renderer_draw(Camera3D camera);
 int renderer_has_shadow(void);
+unsigned renderer_revision(void);
 void renderer_shadows(int quality);
 void renderer_animation(int enabled);
 int renderer_has_shader(void);

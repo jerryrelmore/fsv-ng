@@ -2,7 +2,7 @@ name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v0.5.3', 'v0.5.3-*']
+    tags: ['v0.6.0', 'v0.6.0-*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -16,10 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install C build dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev xvfb xauth fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev xvfb xauth fonts-dejavu-core openssh-server
       - run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j 2
       - run: ctest --test-dir build --output-on-failure
+      - name: Live loopback SFTP integration
+        run: bash native/test_sftp_ci.sh "$PWD/build/sftp-test"
       - name: Graphical smoke test
         run: |
           mkdir -p smoke-fixture/Documents/Reports smoke-fixture/Photos smoke-fixture/Software/bin smoke-fixture/Downloads
@@ -36,17 +38,30 @@ jobs:
           name: linux-visual-smoke
           path: fsv-native-*.png
           if-no-files-found: warn
+      - name: Desktop installer test
+        run: |
+          cmake --install build --prefix package
+          install -m 755 native/install-native.sh native/uninstall-native.sh package/
+          root=$(mktemp -d)
+          HOME="$root" XDG_DATA_HOME="$root/data" bash package/install-native.sh
+          test -f "$root/data/icons/hicolor/scalable/apps/fsv-ng.svg"
+          grep -qx 'Icon=fsv-ng' "$root/data/applications/fsv-ng.desktop"
+          test "$(readlink "$root/.local/bin/fsv-ng")" = "$root/data/fsv-ng-native/fsv-ng"
+          HOME="$root" XDG_DATA_HOME="$root/data" bash package/uninstall-native.sh
+          test ! -e "$root/data/icons/hicolor/scalable/apps/fsv-ng.svg"
+          test ! -e "$root/data/applications/fsv-ng.desktop"
+          rm -rf "$root"
       - name: Package Linux
         run: |
           cmake --install build --prefix package
           install -m 755 native/install-native.sh native/uninstall-native.sh package/
           find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
           ldd package/fsv-ng
-          tar -czf fsv-ng-0.5.3-linux-x64.tar.gz -C package .
+          tar -czf fsv-ng-0.6.0-linux-x64.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux
-          path: fsv-ng-0.5.3-linux-x64.tar.gz
+          path: fsv-ng-0.6.0-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
@@ -76,11 +91,11 @@ jobs:
             $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
             Copy-Item $_.FullName "package/licenses/raylib-$name"
           }
-          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.5.3-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.6.0-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: native-windows
-          path: fsv-ng-0.5.3-windows-x64.zip
+          path: fsv-ng-0.6.0-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -96,19 +111,19 @@ jobs:
           path: dist
       - name: Source and checksums
         run: |
-          git archive --format=tar.gz --prefix=fsv-ng-0.5.3-source/ -o dist/fsv-ng-0.5.3-source.tar.gz HEAD
+          git archive --format=tar.gz --prefix=fsv-ng-0.6.0-source/ -o dist/fsv-ng-0.6.0-source.tar.gz HEAD
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
       - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.5.3
+          tag=v0.6.0
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; will not overwrite."
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
-            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.5.3 (native preview)" --notes "Native visual and usability corrective release. No Python required. See README for feature limitations and platform requirements."
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.6.0 (native preview)" --notes "Native media previews, event-driven monitoring, animation, and confirmed local/SFTP file management. Optional VLC 3 for video. No Python required. See README for feature limitations and platform requirements."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.5.3 (native preview)" --notes "First native C release. No Python required. See README for feature limitations and platform requirements."
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.6.0 (native preview)" --notes "First native C release. No Python required. See README for feature limitations and platform requirements."
           fi

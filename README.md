@@ -1,24 +1,34 @@
-# FSV-NG 0.5.3 — native preview
+# FSV-NG 0.6.0 — native preview
 
-An independent GPL-3.0-only 3D filesystem explorer inspired by Daniel Richard G.'s fsv. This is the corrective release of the shared C11 implementation for Windows and Linux, using raylib/OpenGL and libssh2. No Python, Python virtual environment, or PyInstaller is required to run the native application.
+A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
-## Install
+## Downloads and installation
 
-Visit [GitHub Releases](https://github.com/jerryrelmore/fsv-ng/releases). The native release is a prerelease until platform and feature parity testing is complete.
+Get the platform binary and SHA256SUMS from [GitHub Releases](https://github.com/jerryrelmore/fsv-ng/releases). This is a native prerelease, not a production-grade file manager.
 
-**Windows 10/11 x64:** extract the Windows native ZIP and double-click `fsv-ng.exe`. Keep the notices beside it. It is unsigned; verify its SHA-256 checksum and the repository provenance. No Python or administrator access required. Uninstall by deleting the extracted directory.
+**Ubuntu 26.04 x64:** extract the tarball into a new directory and run `./install-native.sh`. The original FSV SVG icon is installed under the XDG hicolor icon theme and the application menu entry references it. Upgrades replace the prior native application and launcher. Run `./uninstall-native.sh` to remove the user-level binary, desktop entry and icon. You may also run `./fsv-ng` without installation. OpenGL 3.3, X11/XWayland and libssh2 system libraries are required. If missing: `sudo apt install libssh2-1t64 libgl1 libx11-6 libxrandr2 libxi6 libxcursor1 libxinerama1 libasound2t64 fonts-dejavu-core`.
 
-**Ubuntu 26.04 x64:** extract the Linux native tarball, run `./fsv-ng` or `./install-native.sh` to install in your user account. Run `./uninstall-native.sh` from the extracted directory to remove it. The native binary needs a compatible OpenGL driver, X11/XWayland and system libssh2. If dependencies are missing: `sudo apt install libssh2-1t64 libgl1 libx11-6 libxrandr2 libxi6 libxcursor1 libxinerama1 libasound2t64`. No compiler or Python needed for a binary install. Ubuntu 24.04 CI is the build baseline; Ubuntu 26.04 hardware compatibility is not yet verified.
+**Windows 10/11 x64:** extract the ZIP and double-click `fsv-ng.exe`. No Python, WSL or compiler is needed. Keep license notices beside it; the unsigned executable may be flagged by SmartScreen. To uninstall, close the app and delete its extracted folder.
 
-## Native controls
+**Optional video playback:** install VLC 3.x (on Ubuntu, `sudo apt install vlc`; on Windows, use 64-bit VLC 3.x in its standard Program Files location). FSV loads the installed libVLC 3 ABI at runtime; no VLC binaries are bundled. The rest of the application and native WAV/MP3/OGG/FLAC previews work without VLC. Video codecs are dependent on the installed VLC plugins.
 
-Type a local directory or `sftp://username@192.168.1.50/data` into the location field and press Enter or Go. SSH key authentication and an already verified host in your user's OpenSSH known_hosts are required. No password prompts, remote writes or shell execution. Remote scanning may be slow; start with a small directory. SSH paths are literal, not percent-decoded.
+## What's new
 
-MapV/TreeV, size-dependent heights, directory tree navigation, selection, bounded scanning, polling every 30 seconds (toggle Live), background text and image previews for local and remote regular files, local default-app opening with confirmation, and first-person movement are available. Click a block or directory row, then Enter directory or Text preview. V cycles Orbit/Walk/Fly; F fits; L toggles mouse-look; WASD moves; Space/Q fly vertically; E targets a block. Drag to orbit, right-drag to pan or look, wheel zooms or changes speed. Minimap click relocates the view. Directory totals are logical bytes and may be partial. The renderer caps visible blocks at 1,800 and scan entries at 50,000 by default; the Limit toolbar button or `--limit 100000` can raise the cap to 250,000. Linux uses an installed Ubuntu, DejaVu or Liberation TrueType font; Windows uses Segoe UI or Arial. The 3D view occupies its own viewport, so the sidebar does not obscure the framed scene.
+- Native local file notification through Linux inotify (up to 1,024 directory watches) and Windows subtree change notifications, with a 700 ms debounce and a 30-second polling fallback. Remote SFTP still polls. Snapshots are compared; additions/deletions are suppressed when the relevant scan is globally incomplete.
+- Animated block creation, removal, movement and resizing over ~420 ms; walking updates immediately to keep collision geometry consistent. Shadows are temporarily disabled during a transition, then cached again. Animation can be disabled in File actions.
+- GPU buffer reuse when vertex counts match and cached 3D rendering while the camera and scene are idle. UI remains responsive. This is not yet true per-file GPU instancing or dynamic LOD.
+- Embedded local and remote PNG/JPEG/BMP, text, WAV/MP3/OGG/FLAC and optional VLC video previews (MP4/MKV/WebM/AVI/MOV/MPEG/M4A/AAC, codec dependent). Media is loaded in a worker into bounded memory, not automatically downloaded to disk. Explicit consent for remote audio/video. Both local and remote media are limited to 64 MiB, images to 16 MiB and 24 megapixels, text to 16 KiB. Video currently uses a fixed 960×540 RGBA texture; unusual source aspect ratios may be distorted.
+- File actions for local and SFTP paths: new folder, empty file, rename/move within a filesystem or same SSH account, copy regular files between devices, and permanent deletion of a single regular file or empty directory. All writes require a confirmation; destination creation is exclusive. No recursive copy/delete, no overwrite, no cross-device move, no recycle bin. A failed copy may leave an incomplete destination; inspect and remove it manually. No timestamps or ACLs are preserved. Do not use the file manager in adversarially changing directories; paths are revalidated where possible but remote operations cannot eliminate all races.
+- View A and B hold two locations in the current session; use File actions → Copy to clipboard, switch view or navigate, then Paste file to confirm a transfer. Views are switchable, not simultaneous. Persistent saved LAN profiles are not yet implemented.
+- Original Linux application icon, desktop entry and icon cache update.
 
-This preview is not yet a feature-complete replacement for the 0.5.1 Python edition: embedded audio/video, animated geometry changes and native event monitoring remain to be ported. Rendering now uses a single GPU-batched mesh rather than one draw per block; directional lighting, cached shadow maps, haze, system fonts, collision-aware labels, sorting, image previews and an activity panel are restored. PNG, JPEG and BMP previews are limited to 16 MiB and 24 megapixels, including remote images. The activity panel reports snapshot changes; incomplete scans suppress unconfirmed additions/deletions. Live refresh is snapshot polling rather than per-file events. The old source remains in the repository for reference, but it is not required by native binaries.
+## Navigation
 
-## Build from source (Linux)
+Enter a local path or `sftp://user@host[:port]/absolute/path` into the location bar. For SSH, verify the host fingerprint with the administrator using OpenSSH and establish key authentication first. FSV verifies the user's known_hosts, uses the SSH agent or standard private key locations, does not store passwords, and does not execute remote shell commands. The server account's permissions govern browsing and all writes. Keep SSH restricted to trusted networks. Remote paths are literal and not percent-decoded. Avoid large remote roots and special filesystems.
+
+MapV / TreeV, size-dependent geometry, Orbit / Walk / Fly, shadows, size/type/age coloring, labels, minimap, activity and scan limits are retained. Double-click a directory or file to enter or preview it. V cycles camera mode, F fits, L toggles mouse-look, WASD moves, Space/Q fly vertically, E targets an object, M toggles minimap, G toggles grid. Mouse drag orbits; right-drag pans or looks; wheel zooms or changes speed. The entry cap defaults to 50,000 and is configurable up to 250,000; displayed blocks are capped at 1,800. Totals are logical bytes and may be incomplete.
+
+## Build
 
 ```bash
 sudo apt install build-essential cmake git pkg-config libssh2-1-dev libgl1-mesa-dev libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev
@@ -28,8 +38,6 @@ ctest --test-dir build --output-on-failure
 ./build/fsv-ng
 ```
 
-Windows build: use Visual Studio 2022 C++ tools, CMake and vcpkg, install `libssh2[openssl]:x64-windows-static`, configure with the vcpkg CMake toolchain and `-DVCPKG_TARGET_TRIPLET=x64-windows-static`, then build Release. See CI for exact commands. The C implementation does not depend on Python.
+On Windows use MSVC, CMake and vcpkg with `libssh2[openssl]:x64-windows-static` and its CMake toolchain. CI builds both binaries, runs core and filesystem notification tests, exercises localhost SFTP on Linux, checks the user-level installer/uninstaller and captures MapV/TreeV screenshots under Xvfb. CI does not certify actual hardware, codecs or every SSH server; test backups before enabling writes on important systems.
 
-See [LICENSE](LICENSE), [NATIVE-THIRD-PARTY.md](NATIVE-THIRD-PARTY.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md).
-
-The previous Python documentation is in [LEGACY-README.md](LEGACY-README.md).
+See [LICENSE](LICENSE), [NATIVE-THIRD-PARTY.md](NATIVE-THIRD-PARTY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). The legacy Python source remains for reference only.

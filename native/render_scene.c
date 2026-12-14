@@ -26,7 +26,7 @@ static const char *fs =
 "float fog=smoothstep(sceneSpan*1.0,sceneSpan*4.0,length(eye-p))*.42;"
 "finalColor=vec4(mix(rgb,vec3(.055,.080,.115),fog),c.a);}\n";
 static Shader shader;static Material lit,plain;static Mesh mesh;static RenderTexture2D sm;
-static int animating;
+static int animating;static unsigned revision;
 static int have_mesh,have_shader,shadow_dirty=1,quality=2048,shadow_ok,eye_loc,light_loc,vp_loc,use_loc,map_loc,res_loc,span_loc;
 static Matrix light_vp;
 static Vector3 light_dir={-.48f,-.88f,.52f},center;
@@ -41,9 +41,10 @@ int renderer_init(void){light_dir=Vector3Normalize(light_dir);shader=LoadShaderF
 plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
 make_shadow();return have_shader;}
 void renderer_animation(int enabled){if(animating&&!enabled)shadow_dirty=1;animating=enabled;}
+unsigned renderer_revision(void){return revision;}
 int renderer_has_shader(void){return have_shader;}
 int renderer_has_shadow(void){return shadow_ok;}
-void renderer_shadows(int q){if(q==quality)return;quality=q;make_shadow();shadow_dirty=1;}
+void renderer_shadows(int q){if(q==quality)return;revision++;quality=q;make_shadow();shadow_dirty=1;}
 static void vert(int *at,Vector3 v,Vector3 n,Color c){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=255;}
 static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}vert(i,a,n,col);vert(i,b,n,col);vert(i,c,n,col);vert(i,a,n,col);vert(i,c,n,col);vert(i,d,n,col);}
 static void cube(int *i,const Block*b,Color col){float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
@@ -51,7 +52,7 @@ Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
 face(i,a,e,f,bb,(Vector3){0,0,-1},col);face(i,d,c,g,h,(Vector3){0,0,1},col);
 face(i,a,d,h,e,(Vector3){-1,0,0},col);face(i,bb,f,g,c,(Vector3){1,0,0},col);}
-void renderer_rebuild(const Block*b,int n,SceneColor color,float xmin,float xmax,float zmin,float zmax){
+void renderer_rebuild(const Block*b,int n,SceneColor color,float xmin,float xmax,float zmin,float zmax){revision++;
 int reuse=have_mesh&&mesh.vertexCount==n*36+6;if(!reuse){if(have_mesh){UnloadMesh(mesh);have_mesh=0;}memset(&mesh,0,sizeof mesh);}
 center=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};span=fmaxf(12,fmaxf(xmax-xmin,zmax-zmin));float max_y=0;for(int i=0;i<n;i++)max_y=fmaxf(max_y,b[i].y+b[i].h/2);span=fmaxf(span,max_y*1.5f);center.y=max_y*.25f;
 if(!reuse){mesh.vertexCount=n*36+6;mesh.triangleCount=mesh.vertexCount/3;mesh.vertices=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.normals=MemAlloc(mesh.vertexCount*3*sizeof(float));mesh.colors=MemAlloc(mesh.vertexCount*4);}

@@ -1,5 +1,7 @@
 # Contributing
 
-Bug reports and pull requests are welcome. Include OS version, FSV-NG version, GPU/driver, reproduction steps and a minimal test directory. Do not include private file listings, SSH keys, passwords, or personal data.
+Bug reports and pull requests are welcome. Include OS, FSV-NG version, GPU/driver, reproduction steps and a minimal test directory; redact credentials, paths and file contents.
 
-Run `python -m unittest discover -s tests -v` before submitting. Changes are contributed under GPL-3.0-only; only submit code you have the right to license. Keep filesystem access read-only and verify SSH host keys. For release changes, update the version, changelog and documentation together.
+Build the native C implementation with CMake and run `ctest --test-dir build --output-on-failure`. File operations must retain confirmation, no-overwrite behavior and non-recursive deletion. Keep strict SSH host verification. Test new operations only in disposable fixtures. Changes are contributed under GPL-3.0-only; only submit code you have the right to license.
+
+For release changes update the native version, changelog, documentation and CI asset naming together.
