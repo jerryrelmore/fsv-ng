@@ -1,4 +1,4 @@
-# FSV-NG 0.6.0 — native preview
+# FSV-NG 0.6.1 — native preview
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
@@ -13,6 +13,8 @@ Get the platform binary and SHA256SUMS from [GitHub Releases](https://github.com
 **Optional video playback:** install VLC 3.x (on Ubuntu, `sudo apt install vlc`; on Windows, use 64-bit VLC 3.x in its standard Program Files location). FSV loads the installed libVLC 3 ABI at runtime; no VLC binaries are bundled. The rest of the application and native WAV/MP3/OGG/FLAC previews work without VLC. Video codecs are dependent on the installed VLC plugins.
 
 ## What's new
+
+Version 0.6.1 adds a blinking insertion caret to the focused location field. The caret reappears on editing and long paths retain their visible ending.
 
 - Native local file notification through Linux inotify (up to 1,024 directory watches) and Windows subtree change notifications, with a 700 ms debounce and a 30-second polling fallback. Remote SFTP still polls. Snapshots are compared; additions/deletions are suppressed when the relevant scan is globally incomplete.
 - Animated block creation, removal, movement and resizing over ~420 ms; walking updates immediately to keep collision geometry consistent. Shadows are temporarily disabled during a transition, then cached again. Animation can be disabled in File actions.

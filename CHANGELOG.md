@@ -1,3 +1,7 @@
+## 0.6.1
+
+- Add a blinking insertion caret to the focused location bar; restart the blink on editing and keep the caret visible at the end of long UTF-8 paths.
+
 ## 0.6.0 (native preview)
 
 - Restore the original SVG icon and XDG desktop launcher integration.
