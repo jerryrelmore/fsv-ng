@@ -18,7 +18,7 @@ static const char *vs =
 static const char *fs =
 "#version 330\n"
 "in vec3 p;in vec3 n;in vec4 c;in vec2 uv;out vec4 finalColor;\n"
-"uniform vec3 eye,lightDir;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow,theme,hasAtlas;uniform sampler2D dataAtlas;uniform float invRes,sceneSpan;uniform vec2 atlasSize,tileSize;\n"
+"uniform vec3 eye,lightDir,viewFrom;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow,theme,hasAtlas;uniform sampler2D dataAtlas;uniform float invRes,sceneSpan;uniform vec2 atlasSize,tileSize;\n"
 "float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}\n"
 "float stroke(float d,float w){return 1.0-smoothstep(w,w+max(fwidth(d),.0001),abs(d));}\n"
 "vec3 circuit(vec2 q){\n"
@@ -46,6 +46,25 @@ static const char *fs =
 " vec2 texel=tile*tileSize+vec2(.5)+local*(tileSize-1.0);\n"
 " return texture(dataAtlas,vec2(texel.x/atlasSize.x,1.0-texel.y/atlasSize.y)).rgb;\n"
 "}\n"
+"// A roof is mapped +X to the right and +Z downward when seen from +Z.\n"
+"// Use a proper rotation (never a reflection) to face the camera quadrant.\n"
+"vec2 roof_facing(vec2 f){\n"
+" vec2 v=viewFrom.xz;\n"
+" if(abs(v.x)>abs(v.y))return v.x>0.0?vec2(1.0-f.y,f.x):vec2(f.y,1.0-f.x);\n"
+" return v.y<0.0?vec2(1.0)-f:f;\n"
+"}\n"
+"vec2 panel_uv(vec2 f,vec3 N,float margin){\n"
+" // Use derivatives of the original, continuous face coordinates to estimate\n"
+" // world dimensions; rotate the roof only AFTER taking derivatives.\n"
+" vec2 world=abs(N.y)>.5?p.xz:vec2(abs(N.x)>.5?p.z:p.x,p.y);\n"
+" float fw=length(vec2(dFdx(world.x),dFdy(world.x)))/max(length(vec2(dFdx(f.x),dFdy(f.x))),.000001);\n"
+" float fh=length(vec2(dFdx(world.y),dFdy(world.y)))/max(length(vec2(dFdx(f.y),dFdy(f.y))),.000001);\n"
+" if(N.y>.5){f=roof_facing(f);if(abs(viewFrom.x)>abs(viewFrom.z)){float tmp=fw;fw=fh;fh=tmp;}}\n"
+" float aspect=fw/max(fh,.001),ideal=tileSize.x/tileSize.y;\n"
+" vec2 area=vec2(1.0-2.0*margin);\n"
+" if(aspect>ideal)area.x*=ideal/aspect;else area.y*=aspect/ideal;\n"
+" return (f-.5)/max(area,vec2(.001))+.5;\n"
+"}\n"
 "vec3 cyberpunk(vec3 N,vec2 f,bool ground,bool mapped,float rim){\n"
 " vec3 tint=palette(c.a),dark=vec3(.024,.031,.046);\n"
 " float seed=c.a*255.0;\n"
@@ -64,32 +83,20 @@ static const char *fs =
 "   return vec3(.018,.023,.034)+noise*.015+col*wet*(.12+.37*grazing)+seam;\n"
 " }\n"
 " vec3 rgb=dark*(.50+.65*nd)+tint*.024;\n"
-" if(N.y>.5){\n"
-"   vec2 q=p.xz/1.6, d=min(fract(q),1.0-fract(q));\n"
-"   rgb+=vec3(.09,.12,.17)*max(stroke(d.x,.008),stroke(d.y,.008))*.4;\n"
-"   rgb+=tint*rim*.65;\n"
-"   if(mapped){vec3 m=metadata(floor(uv/2.0),(f-vec2(.10,.15))/vec2(.80,.70));rgb+=vec3(.76,.91,1.0)*m.r*.78+tint*m.g*.48;}\n"
-"   return rgb;\n"
+" // No decorative windows or random floor lights. Only data signs and\n"
+" // restrained outlines on the dark architecture.\n"
+" rgb+=tint*rim*.58;\n"
+" if(mapped&&N.y>-.5){\n"
+"   vec2 signUV=panel_uv(f,N,.045);\n"
+"   if(all(greaterThanEqual(signUV,vec2(0)))&&all(lessThanEqual(signUV,vec2(1)))){\n"
+"     vec2 dd=min(signUV,1.0-signUV);\n"
+"     float border=1.0-smoothstep(.008,.018,min(dd.x,dd.y));\n"
+"     vec3 m=metadata(floor(uv/2.0),signUV);\n"
+"     float letters=smoothstep(.12,.76,m.r),secondary=smoothstep(.12,.76,m.g);\n"
+"     rgb=rgb*.30+tint*.055+tint*(border*.80+m.b*.55)+mix(tint,vec3(.96,.98,1.0),.64)*letters+mix(tint,vec3(1.0,.91,.72),.60)*secondary*.90;\n"
+"   }\n"
 " }\n"
-" float horizontal=abs(N.x)>.5?p.z:p.x;\n"
-" vec2 q=vec2(horizontal*.95,p.y*1.25);\n"
-" vec2 cell=floor(q),w=fract(q);\n"
-" float on=step(.42,hash(cell+seed));\n"
-" float window=step(.16,w.x)*step(w.x,.78)*step(.18,w.y)*step(w.y,.64);\n"
-" float frame=max(stroke(w.x-.12,.008),stroke(w.y-.12,.008));\n"
-" vec3 windowColor=mix(tint,vec3(1.0,.83,.54),step(.68,hash(cell+seed+8.0)));\n"
-" rgb+=windowColor*window*on*(.22+.52*hash(cell+seed+2.0))+frame*.025;\n"
-" float floorLine=stroke(fract(p.y*.42)-.08,.008);\n"
-" rgb+=tint*(rim*.43+floorLine*.46);\n"
-" // A real name/type/size sign, not a fictional advertisement.\n"
-" float signY=.20+.27*hash(vec2(seed,4.0));\n"
-" vec2 signUV=(f-vec2(.055,signY))/vec2(.89,.29);\n"
-" if(mapped&&all(greaterThanEqual(signUV,vec2(0)))&&all(lessThanEqual(signUV,vec2(1)))){\n"
-"   vec2 dd=min(signUV,1.0-signUV);\n"
-"   float border=1.0-smoothstep(.012,.026,min(dd.x,dd.y));\n"
-"   vec3 m=metadata(floor(uv/2.0),vec2(signUV.x,signUV.y*.44));\n"
-"   rgb=rgb*.19+tint*.055+tint*border*.90+mix(tint,vec3(.96,.98,1.0),.60)*m.r+vec3(1.0,.91,.72)*m.g*.85;\n"
-" }\n"
+"\n"
 " return rgb;\n"
 "}\n"
 "vec3 neon(vec3 N){\n"
@@ -117,13 +124,13 @@ static const char *fs =
 "   float b=stroke(fract(h*.32)-.5,.004);\n"
 "   rgb+=tint*(a*.34+b*.12);\n"
 " }\n"
-" if(theme==2&&mapped&&hasAtlas!=0){\n"
+" if(theme==2&&mapped&&hasAtlas!=0&&N.y>-.5){\n"
 "    // UV encodes the integer atlas tile and local face position. Each\n"
 "    // panel shows actual scanned metadata; blank pixels stay blank.\n"
 "    vec2 tile=floor(uv/2.0);\n"
 "    vec2 local=f;\n"
 "    // Allocate larger physical panels with fewer repeats, preserving readable proportions.\n"
-"    if(N.y>.5){local=(f-vec2(.045,.06))/vec2(.91,.88);}\n"
+"    if(N.y>.5){local=panel_uv(f,N,.045);}\n"
 "    else {\n"
 "      float horizontal=abs(N.x)>.5?p.z:p.x;\n"
 "      float fw=length(vec2(dFdx(horizontal),dFdy(horizontal)))/max(length(vec2(dFdx(f.x),dFdy(f.x))),.000001);\n"
@@ -160,7 +167,7 @@ static const char *post_fs =
 " for(int i=0;i<8;i++){float a=float(i)*.78539816;vec2 d=vec2(cos(a),sin(a))*invSize;b+=glow(u+d*3.0)*.065+glow(u+d*7.0)*.035;}\n"
 " finalColor=vec4(min(c+b*glowStrength,vec3(1.0)),1.0)*fragColor;}\n"
 "";
-static Shader shader,post_shader;static int theme_id,theme_loc,atlas_loc,atlas_flag_loc,post_size_loc,post_strength_loc,atlas_size_loc,tile_size_loc;
+static Shader shader,post_shader;static int theme_id,theme_loc,atlas_loc,atlas_flag_loc,post_size_loc,post_strength_loc,atlas_size_loc,tile_size_loc,view_from_loc;
 static RenderTexture2D atlas;static int atlas_dirty,atlas_ready;static const Scan *data_scan;static Font data_font;static int *tiles;static int tile_count;static int tile_nodes[2048];static int tile_w=128,tile_h=64,atlas_cols=32;
 static float tile_u,tile_v;
 static Material lit,plain;static Mesh mesh;static RenderTexture2D sm;
@@ -176,7 +183,7 @@ rlEnableFramebuffer(sm.id);sm.depth.id=rlLoadTextureDepth(quality,quality,false)
 if(sm.depth.id)rlFramebufferAttach(sm.id,sm.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_TEXTURE2D,0);
 shadow_ok=sm.depth.id&&rlFramebufferComplete(sm.id);rlDisableFramebuffer();if(!shadow_ok)free_shadow();}
 int renderer_init(void){light_dir=Vector3Normalize(light_dir);shader=LoadShaderFromMemory(vs,fs);have_shader=shader.id!=0&&shader.id!=rlGetShaderIdDefault();
-plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");theme_loc=GetShaderLocation(shader,"theme");atlas_loc=GetShaderLocation(shader,"dataAtlas");atlas_flag_loc=GetShaderLocation(shader,"hasAtlas");atlas_size_loc=GetShaderLocation(shader,"atlasSize");tile_size_loc=GetShaderLocation(shader,"tileSize");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
+plain=LoadMaterialDefault();lit=LoadMaterialDefault();if(have_shader){lit.shader=shader;eye_loc=GetShaderLocation(shader,"eye");light_loc=GetShaderLocation(shader,"lightDir");vp_loc=GetShaderLocation(shader,"lightVP");use_loc=GetShaderLocation(shader,"useShadow");map_loc=GetShaderLocation(shader,"shadowMap");res_loc=GetShaderLocation(shader,"invRes");span_loc=GetShaderLocation(shader,"sceneSpan");theme_loc=GetShaderLocation(shader,"theme");atlas_loc=GetShaderLocation(shader,"dataAtlas");atlas_flag_loc=GetShaderLocation(shader,"hasAtlas");atlas_size_loc=GetShaderLocation(shader,"atlasSize");tile_size_loc=GetShaderLocation(shader,"tileSize");view_from_loc=GetShaderLocation(shader,"viewFrom");SetShaderValue(shader,light_loc,&light_dir,SHADER_UNIFORM_VEC3);}
 post_shader=LoadShaderFromMemory(NULL,post_fs);if(post_shader.id!=rlGetShaderIdDefault()&&post_shader.id){post_size_loc=GetShaderLocation(post_shader,"invSize");post_strength_loc=GetShaderLocation(post_shader,"glowStrength");}make_shadow();return have_shader;}
 void renderer_animation(int enabled){if(animating&&!enabled)shadow_dirty=1;animating=enabled;}
 unsigned renderer_revision(void){return revision;}
@@ -184,8 +191,12 @@ int renderer_has_shader(void){return have_shader;}
 int renderer_has_shadow(void){return shadow_ok;}
 void renderer_shadows(int q){if(q==quality)return;revision++;quality=q;make_shadow();shadow_dirty=1;}
 static void vert(int *at,Vector3 v,Vector3 n,Color c,float u,float t){int i=(*at)++;mesh.vertices[3*i]=v.x;mesh.vertices[3*i+1]=v.y;mesh.vertices[3*i+2]=v.z;mesh.normals[3*i]=n.x;mesh.normals[3*i+1]=n.y;mesh.normals[3*i+2]=n.z;mesh.colors[4*i]=c.r;mesh.colors[4*i+1]=c.g;mesh.colors[4*i+2]=c.b;mesh.colors[4*i+3]=c.a;mesh.texcoords[2*i]=tile_u+u;mesh.texcoords[2*i+1]=tile_v+t;}
-static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}if(fabsf(n.y)<.5f){Vector3 v[4]={a,b,c,d};float horizontal[4],lo=1e30f,hi=-1e30f,bottom=1e30f,top=-1e30f;for(int k=0;k<4;k++){horizontal[k]=fabsf(n.x)>.5f?-n.x*v[k].z:n.z*v[k].x;lo=fminf(lo,horizontal[k]);hi=fmaxf(hi,horizontal[k]);bottom=fminf(bottom,v[k].y);top=fmaxf(top,v[k].y);}int order[]={0,1,2,0,2,3};for(int k=0;k<6;k++){int j=order[k];vert(i,v[j],n,col,(horizontal[j]-lo)/fmaxf(.00001f,hi-lo),(top-v[j].y)/fmaxf(.00001f,top-bottom));}}else{vert(i,a,n,col,0,1);vert(i,b,n,col,0,0);vert(i,c,n,col,1,0);vert(i,a,n,col,0,1);vert(i,c,n,col,1,0);vert(i,d,n,col,1,1);}}
-static void cube(int *i,const Block*b,Color col){if(theme_id==3&&b->node>=0&&data_scan&&b->node<data_scan->count){uint32_t h=2166136261u;const unsigned char *s=(const unsigned char*)data_scan->nodes[b->node].path;while(*s){h^=*s++;h*=16777619u;}col.a=(unsigned char)(h>>24);}int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
+static void face(int *i,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color col){
+if(!have_shader){float k=.48f+.52f*fmaxf(0,Vector3DotProduct(n,Vector3Negate(light_dir)));col=(Color){(unsigned char)(col.r*k),(unsigned char)(col.g*k),(unsigned char)(col.b*k),255};}
+Vector3 v[4]={a,b,c,d};float u[4],t[4],lo=1e30f,hi=-1e30f,top=1e30f,bottom=-1e30f;
+for(int k=0;k<4;k++){face_axes(n.x,n.y,n.z,v[k].x,v[k].y,v[k].z,&u[k],&t[k]);lo=fminf(lo,u[k]);hi=fmaxf(hi,u[k]);top=fminf(top,t[k]);bottom=fmaxf(bottom,t[k]);}
+int order[]={0,1,2,0,2,3};for(int k=0;k<6;k++){int z=order[k];vert(i,v[z],n,col,(u[z]-lo)/fmaxf(.00001f,hi-lo),(t[z]-top)/fmaxf(.00001f,bottom-top));}}
+static void cube(int *i,const Block*b,Color col){if(theme_id==3&&b->node>=0&&data_scan&&b->node<data_scan->count){col.a=path_color_key(data_scan->nodes[b->node].path);}int tile=b->node>=0&&data_scan&&tiles&&b->node<data_scan->count?tiles[b->node]:-1;tile_u=tile>=0?(float)((tile%32)*2):-4.f;tile_v=tile>=0?(float)((tile/32)*2):0;float x=b->x-b->w/2,X=b->x+b->w/2,y=b->y-b->h/2,Y=b->y+b->h/2,z=b->z-b->d/2,Z=b->z+b->d/2;
 Vector3 a={x,y,z},bb={X,y,z},c={X,y,Z},d={x,y,Z},e={x,Y,z},f={X,Y,z},g={X,Y,Z},h={x,Y,Z};
 face(i,e,h,g,f,(Vector3){0,1,0},col);face(i,a,bb,c,d,(Vector3){0,-1,0},col);
 face(i,a,e,f,bb,(Vector3){0,0,-1},col);face(i,d,c,g,h,(Vector3){0,0,1},col);
@@ -226,7 +237,7 @@ atlas_text(v->name,x+margin,y+(int)(2*scale),width,head,(Color){255,0,0,255});
 DrawLine(x+margin,y+(int)(16*scale),x+tile_w-margin,y+(int)(16*scale),(Color){0,0,160,255});
 snprintf(buf,sizeof buf,"%s %s%s",v->kind==F_DIR?"DIR":v->kind==FILE_NODE?"FILE":v->kind==LINK?"LINK":"OTHER",v->partial?">= ":"",sz);
 atlas_text(buf,x+margin,y+(int)(18*scale),width,body,(Color){0,255,0,255});
-if(v->kind==F_DIR){int j=v->first,k=0;for(;j>=0&&k<3;j=data_scan->nodes[j].next,k++)atlas_text(data_scan->nodes[j].name,x+margin,y+(int)((30+k*10.4f)*scale),width,body,(Color){255,0,0,255});if(k==0)atlas_text(v->partial?"(scan incomplete)":"(empty directory)",x+margin,y+(int)(30*scale),width,body,(Color){0,220,0,255});}
+if(v->kind==F_DIR){int ids[3],k=largest_children(data_scan,tile_nodes[i],ids,3);for(int z=0;z<k;z++){Node *child=&data_scan->nodes[ids[z]];char entry[1024],amount[48],size[40];size_text(child->size,size,sizeof size);snprintf(amount,sizeof amount,"%s%s",child->partial?">= ":"",size);snprintf(entry,sizeof entry,"%s%s",child->name,child->kind==F_DIR?"/":"");int yy=y+(int)((30+z*10.4f)*scale);int sw=(int)ceilf(MeasureTextEx(data_font,amount,body,.25f).x);int room=width-sw-(int)(4*scale);if(room>(int)(12*scale)){atlas_text(entry,x+margin,yy,room,body,(Color){255,0,0,255});atlas_text(amount,x+margin+width-sw,yy,sw+1,body,(Color){0,255,0,255});}else atlas_text(entry,x+margin,yy,width,body,(Color){255,0,0,255});}if(k==0)atlas_text(v->partial?"(scan incomplete)":"(no files/folders)",x+margin,y+(int)(30*scale),width,body,(Color){0,220,0,255});}
 else if(v->parent>=0){atlas_text("PARENT",x+margin,y+(int)(30*scale),width,body,(Color){0,200,0,255});atlas_text(data_scan->nodes[v->parent].name,x+margin,y+(int)(42*scale),width,body,(Color){255,0,0,255});}
 }
 EndTextureMode();atlas_ready=1;}
@@ -239,8 +250,8 @@ if(have_shader&&shadow_ok&&shadow_dirty&&!animating&&theme_id==0){Camera3D sun={
 BeginTextureMode(sm);ClearBackground(WHITE);BeginMode3D(sun);Matrix view=rlGetMatrixModelview(),proj=rlGetMatrixProjection();DrawMesh(mesh,plain,MatrixIdentity());EndMode3D();EndTextureMode();light_vp=MatrixMultiply(view,proj);shadow_dirty=0;}
 }
 void renderer_draw(Camera3D camera){if(!have_mesh)return;
-if(have_shader){int enabled=shadow_ok&&!animating&&theme_id==0;int has=theme_id>=2&&atlas_ready;float as[2]={atlas.texture.width?atlas.texture.width:1,atlas.texture.height?atlas.texture.height:1},ts[2]={(float)tile_w,(float)tile_h};SetShaderValue(shader,atlas_size_loc,as,SHADER_UNIFORM_VEC2);SetShaderValue(shader,tile_size_loc,ts,SHADER_UNIFORM_VEC2);SetShaderValue(shader,theme_loc,&theme_id,SHADER_UNIFORM_INT);SetShaderValue(shader,atlas_flag_loc,&has,SHADER_UNIFORM_INT);float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
+if(have_shader){int enabled=shadow_ok&&!animating&&theme_id==0;int has=theme_id>=2&&atlas_ready;float as[2]={atlas.texture.width?atlas.texture.width:1,atlas.texture.height?atlas.texture.height:1},ts[2]={(float)tile_w,(float)tile_h};SetShaderValue(shader,atlas_size_loc,as,SHADER_UNIFORM_VEC2);SetShaderValue(shader,tile_size_loc,ts,SHADER_UNIFORM_VEC2);SetShaderValue(shader,theme_loc,&theme_id,SHADER_UNIFORM_INT);SetShaderValue(shader,atlas_flag_loc,&has,SHADER_UNIFORM_INT);float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);Vector3 from=Vector3Subtract(camera.position,camera.target);SetShaderValue(shader,view_from_loc,&from,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
 if(has){int slot=9;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(atlas.texture.id);rlSetUniform(atlas_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}if(enabled){int slot=10;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(sm.depth.id);rlSetUniform(map_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}}
 BeginMode3D(camera);DrawMesh(mesh,have_shader?lit:plain,MatrixIdentity());EndMode3D();}
-void renderer_present(Texture2D tex,Rectangle src,Vector2 pos){int glow=theme_id&&post_shader.id&&post_shader.id!=rlGetShaderIdDefault();if(glow){float inv[2]={1.f/tex.width,1.f/tex.height};SetShaderValue(post_shader,post_size_loc,inv,SHADER_UNIFORM_VEC2);float strength=theme_id==2?.16f:theme_id==3?.8f:1.f;SetShaderValue(post_shader,post_strength_loc,&strength,SHADER_UNIFORM_FLOAT);BeginShaderMode(post_shader);}DrawTextureRec(tex,src,pos,WHITE);if(glow)EndShaderMode();}
+void renderer_present(Texture2D tex,Rectangle src,Vector2 pos){int glow=theme_id&&post_shader.id&&post_shader.id!=rlGetShaderIdDefault();if(glow){float inv[2]={1.f/tex.width,1.f/tex.height};SetShaderValue(post_shader,post_size_loc,inv,SHADER_UNIFORM_VEC2);float strength=theme_id==2?.16f:theme_id==3?.48f:1.f;SetShaderValue(post_shader,post_strength_loc,&strength,SHADER_UNIFORM_FLOAT);BeginShaderMode(post_shader);}DrawTextureRec(tex,src,pos,WHITE);if(glow)EndShaderMode();}
 void renderer_close(void){free(tiles);if(atlas.id)UnloadRenderTexture(atlas);if(post_shader.id&&post_shader.id!=rlGetShaderIdDefault())UnloadShader(post_shader);if(have_mesh)UnloadMesh(mesh);free_shadow();if(have_shader){lit.shader=plain.shader;UnloadShader(shader);}UnloadMaterial(lit);UnloadMaterial(plain);}

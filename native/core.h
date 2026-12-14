@@ -41,4 +41,7 @@ int theme_save(int id);
 int profiles_load(char paths[PROFILE_CAP][PATH_CAP]);
 int profile_save(const char *path,char *err,size_t en);
 void size_text(uint64_t,char*,size_t);
+int largest_children(const Scan *s,int parent,int *out,int cap);
+void face_axes(float nx,float ny,float nz,float x,float y,float z,float *u,float *v);
+uint8_t path_color_key(const char *path);
 #endif

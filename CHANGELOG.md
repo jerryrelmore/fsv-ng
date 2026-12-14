@@ -1,3 +1,11 @@
+## 0.6.4 — meaningful neon architecture
+
+- Remove decorative Cyberpunk windows; retain multicolor palette, illuminated outlines and ground light streaks.
+- Correct roof UV handedness and orient roof metadata toward the camera quadrant; consistent outward wall coordinates.
+- Rank immediate regular files and directories by scanned logical size with deterministic ties and display top three names and sizes on both metadata themes.
+- Theme-specific floating typography and neon label styling; path-matched Cyberpunk accents.
+- Add ranking and face-coordinate tests, plus eight additional visual smoke captures from different azimuths.
+
 ## 0.6.3 — Cyberpunk and readable Data City
 
 - Fourth theme: Cyberpunk, with multicolored neon signs, illuminated windows, dark architectural surfaces and stylized wet pavement.

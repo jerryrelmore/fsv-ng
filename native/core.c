@@ -395,3 +395,21 @@ if(h!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION a;DWORD n=0;if(GetFileTyp
 int fd=open(p,O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);if(fd>=0){struct stat st;if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_nlink==1)ok=write(fd,b,2)==2&&!ftruncate(fd,2);close(fd);}
 #endif
 return ok;}
+
+/* Rank immediate regular files and directories by observed logical bytes;
+ * stable ties use name, then node index. O(children * cap), no extra scans. */
+int largest_children(const Scan*s,int parent,int*out,int cap){
+ if(!s||!out||cap<1||parent<0||parent>=s->count||s->nodes[parent].kind!=F_DIR)return 0;
+ int count=0;
+ for(int i=s->nodes[parent].first;i>=0&&i<s->count;i=s->nodes[i].next){
+  const Node *v=&s->nodes[i];if(v->kind!=F_DIR&&v->kind!=FILE_NODE)continue;
+  int k=0;for(;k<count;k++){const Node *a=&s->nodes[out[k]];if(v->size>a->size||(v->size==a->size&&strcmp(v->name,a->name)<0))break;}
+  if(k>=cap)continue;if(count<cap)count++;
+  for(int j=count-1;j>k;j--)out[j]=out[j-1];out[k]=i;
+ }return count;
+}
+void face_axes(float nx,float ny,float nz,float x,float y,float z,float*u,float*v){
+ if(ny>.5f||ny<-.5f){*u=x;*v=ny>.5f?z:-z;}
+ else {*u=nz*x-nx*z;*v=-y;}
+}
+uint8_t path_color_key(const char*p){uint32_t h=2166136261u;const unsigned char*s=(const unsigned char*)p;while(*s){h^=*s++;h*=16777619u;}return (uint8_t)(h>>24);}
