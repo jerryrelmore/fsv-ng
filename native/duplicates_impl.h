@@ -269,10 +269,11 @@ static DupResult*dscan_run(DupJob*j){
  if(!m||!key||!r->entries){free(key);snprintf(r->error,sizeof r->error,"Insufficient memory for analysis.");r->partial=1;goto end;}
  for(int i=0;i<n;i++)r->entries[i].group=-1;
  int cn=0;DCache*cache=j->cache?dcache_load(&cn):NULL;
- dphase(j,DUP_METADATA,n);int k=0;
+ dphase(j,DUP_METADATA,n);int k=0;char own_cache[PATH_CAP],cache_absolute[PATH_CAP]="";if(dcache_path(own_cache,sizeof own_cache))dnormal_root(own_cache,cache_absolute);
  for(int i=0;i<n&&!dstop(j);i++){
   da_set(&j->done,i+1);if(v[i].kind!=FILE_NODE)continue;
   r->files++;DMeta*d=m+i;int ok=0;
+  if(*cache_absolute&&!dpath_order(v[i].path,cache_absolute)){r->entries[i].flags|=DUP_UNREADABLE;continue;}
   if(dremote(v[i].path)){r->entries[i].flags|=DUP_REMOTE;d->stamp=(DStamp){0,0,v[i].size,v[i].mtime,0,0};ok=1;}
   else ok=dpath_stamp(v[i].path,&d->stamp)&&d->stamp.size==v[i].size;
   if(!ok){r->entries[i].flags|=DUP_UNREADABLE;r->skipped++;r->partial=1;continue;}

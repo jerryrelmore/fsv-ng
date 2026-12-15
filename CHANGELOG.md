@@ -1,3 +1,11 @@
+## 0.8.5 — consolidated storage analysis
+
+- Cancellable native duplicate scanner independent of rendering limits, exact byte verification, sortable file/directory groups, CSV/JSON exports and headless mode.
+- Duplicate colors, visible-group links, isolation, redundant-byte heatmap and reveal/recenter controls across all layouts/themes.
+- Persistent local hash cache keyed by file identity and metadata; no remote cache.
+- Explicit single-file cleanup with revalidation; Linux kernel extent sharing where supported; remote SFTP reports remain read-only.
+- Local, multi-root, hard-link, changed-file, cache and SFTP tests plus a duplicate-panel graphical smoke capture.
+
 ## 0.7.3 — centered zoom modifier
 
 - Shift+wheel performs conventional centered zoom in Orbit/Fly without cursor recentering or rotation; cancels unfinished cursor panning.

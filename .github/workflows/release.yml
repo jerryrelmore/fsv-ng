@@ -2,7 +2,7 @@ name: Native C build and release
 on:
   push:
     branches: [main]
-    tags: ['v0.7.3', 'v0.7.3-*']
+    tags: ['v0.8.5', 'v0.8.5-*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,6 +26,7 @@ jobs:
         run: |
           mkdir -p smoke-fixture/Documents/Reports smoke-fixture/Photos smoke-fixture/Software/bin smoke-fixture/Downloads
           printf 'FSV smoke test\n' > smoke-fixture/Documents/notes.txt
+          cp smoke-fixture/Documents/notes.txt smoke-fixture/Downloads/notes-copy.txt
           truncate -s 25K smoke-fixture/Documents/Reports/report.pdf
           truncate -s 2M smoke-fixture/Photos/photo.jpg
           truncate -s 12M smoke-fixture/Software/bin/program
@@ -37,7 +38,7 @@ jobs:
             trap "kill $app 2>/dev/null || true" EXIT
             matched=0
             for i in $(seq 1 100); do
-              if xprop -name "FSV-NG 0.7.3 - native preview" WM_CLASS 2>/dev/null | grep -Eq "WM_CLASS.*,[[:space:]]*\"fsv-ng\"$"; then
+              if xprop -name "FSV-NG 0.8.5 - native preview" WM_CLASS 2>/dev/null | grep -Eq "WM_CLASS.*,[[:space:]]*\"fsv-ng\"$"; then
                 matched=1; break
               fi
               sleep .1
@@ -49,6 +50,7 @@ jobs:
           for theme in city cyberpunk; do for face in 0 1 2 3; do test -s "fsv-native-$theme-face-$face.png"; done; done
           for theme in classic grid city cyberpunk; do test -s "fsv-native-$theme-no-signs.png"; done
           for theme in city cyberpunk; do for quality in 1 2; do test -s "fsv-native-$theme-quality-$quality.png"; done; done
+          test -s fsv-native-duplicates.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -79,11 +81,11 @@ jobs:
           install -m 755 native/install-native.sh native/uninstall-native.sh package/
           find build/_deps/raylib-src/src/external -type f \( -iname '*license*' -o -iname 'copying*' \) -exec cp --parents {} package/licenses/ \;
           ldd package/fsv-ng
-          tar -czf fsv-ng-0.7.3-linux-x64.tar.gz -C package .
+          tar -czf fsv-ng-0.8.5-linux-x64.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux
-          path: fsv-ng-0.7.3-linux-x64.tar.gz
+          path: fsv-ng-0.8.5-linux-x64.tar.gz
   windows:
     runs-on: windows-2022
     steps:
@@ -113,11 +115,11 @@ jobs:
             $name = $_.FullName.Split('external')[-1] -replace '[\\/:]', '_'
             Copy-Item $_.FullName "package/licenses/raylib-$name"
           }
-          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.7.3-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath fsv-ng-0.8.5-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: native-windows
-          path: fsv-ng-0.7.3-windows-x64.zip
+          path: fsv-ng-0.8.5-windows-x64.zip
   release:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -133,19 +135,19 @@ jobs:
           path: dist
       - name: Source and checksums
         run: |
-          git archive --format=tar.gz --prefix=fsv-ng-0.7.3-source/ -o dist/fsv-ng-0.7.3-source.tar.gz HEAD
+          git archive --format=tar.gz --prefix=fsv-ng-0.8.5-source/ -o dist/fsv-ng-0.8.5-source.tar.gz HEAD
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
       - name: Publish native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.7.3
+          tag=v0.8.5
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; will not overwrite."
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA"
-            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.7.3 (native preview)" --notes "Shift+scroll for conventional centered zoom without cursor panning."
+            gh release create "$tag" dist/* --verify-tag --prerelease --title "FSV-NG 0.8.5 (native preview)" --notes "Native duplicate and storage analysis: exact verification, visual overlays, hash cache, directory matches, confirmed cleanup, CSV/JSON and SFTP."
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.7.3 (native preview)" --notes "Shift+scroll for conventional centered zoom without cursor panning."
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "FSV-NG 0.8.5 (native preview)" --notes "Native duplicate and storage analysis: exact verification, visual overlays, hash cache, directory matches, confirmed cleanup, CSV/JSON and SFTP."
           fi
