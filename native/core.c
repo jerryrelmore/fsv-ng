@@ -10,6 +10,8 @@
 #include <string.h>
 #include <math.h>
 #include <errno.h>
+#include <limits.h>
+#include <inttypes.h>
 #include <ctype.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -75,8 +77,11 @@ while(l>m&&(o[l-1]=='/'||o[l-1]=='\\'))o[--l]=0;if(l<=m)return 0;
 while(l>m&&o[l-1]!='/'&&o[l-1]!='\\')l--;if(!l)return cp(o,n,".");if(l>m)l--;o[l]=0;return 1;}
 static void partial(Scan*s,int i){s->partial=1;if(i>=0)s->nodes[i].partial=1;}
 static int add(Scan*s,int p,const char *name,const char *path,Kind k,uint64_t bytes,uint64_t t){
-if(s->count==s->cap){partial(s,p);return -1;}char *a=DUP(name),*b=DUP(path);if(!a||!b){free(a);free(b);partial(s,p);return -1;}
-int i=s->count++;s->nodes[i]=(Node){a,b,bytes,t,p,-1,-1,-1,p<0?0:s->nodes[p].depth+1,0,k};
+if(s->count==s->cap){
+ if(!s->analysis||s->cap>INT_MAX/2){partial(s,p);return -1;}
+ int cap=s->cap*2;Node *v=realloc(s->nodes,(size_t)cap*sizeof *v);if(!v){partial(s,p);return -1;}s->nodes=v;s->cap=cap;
+}char *a=DUP(name),*b=DUP(path);if(!a||!b){free(a);free(b);partial(s,p);return -1;}
+int i=s->count++;if(s->progress)s->progress(s->context,s->count);s->nodes[i]=(Node){a,b,bytes,t,p,-1,-1,-1,p<0?0:s->nodes[p].depth+1,0,k};
 if(p>=0){Node*v=&s->nodes[p];if(v->last>=0)s->nodes[v->last].next=i;else v->first=i;v->last=i;}return i;}
 void scan_free(Scan*s){if(s){for(int i=0;i<s->count;i++){free(s->nodes[i].name);free(s->nodes[i].path);}free(s->nodes);free(s);}}
 int find_node(Scan*s,const char*p){if(s)for(int i=0;i<s->count;i++)if(!strcmp(s->nodes[i].path,p))return i;return -1;}
@@ -88,11 +93,11 @@ static void local(Scan*s){
 wchar_t w[PATH_CAP];if(!wide(s->root,w,PATH_CAP))return;DWORD a=GetFileAttributesW(w);
 if(a==INVALID_FILE_ATTRIBUTES||kind(a)!=F_DIR){snprintf(s->error,sizeof s->error,"Not a readable real directory");return;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)return;
-for(int i=0;i<s->count;i++){Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=64||s->count==s->cap){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 char pat[PATH_CAP];if(!join(pat,sizeof pat,v->path,"*")||!wide(pat,w,PATH_CAP)){partial(s,i);continue;}
 WIN32_FIND_DATAW d;HANDLE h=FindFirstFileW(w,&d);if(h==INVALID_HANDLE_VALUE){if(GetLastError()!=ERROR_FILE_NOT_FOUND)partial(s,i);continue;}
-do{char name[1024],p[PATH_CAP];if(!narrow(d.cFileName,name,sizeof name)){partial(s,i);continue;}if(!strcmp(name,".")||!strcmp(name,".."))continue;
-if(!join(p,sizeof p,v->path,name)){partial(s,i);continue;}Kind k=kind(d.dwFileAttributes);
+do{if(s->stop&&s->stop(s->context)){partial(s,i);break;}char name[1024],p[PATH_CAP];if(!narrow(d.cFileName,name,sizeof name)){partial(s,i);continue;}if(!strcmp(name,".")||!strcmp(name,".."))continue;
+if(!join(p,sizeof p,s->nodes[i].path,name)){partial(s,i);continue;}Kind k=kind(d.dwFileAttributes);
 uint64_t bytes=((uint64_t)d.nFileSizeHigh<<32)|d.nFileSizeLow,t=((uint64_t)d.ftLastWriteTime.dwHighDateTime<<32)|d.ftLastWriteTime.dwLowDateTime;
 if(add(s,i,name,p,k,k==FILE_NODE?bytes:0,t)<0)break;
 }while(FindNextFileW(h,&d));if(GetLastError()!=ERROR_NO_MORE_FILES&&s->count<s->cap)partial(s,i);FindClose(h);}
@@ -102,11 +107,11 @@ static Kind kind(mode_t m){return S_ISLNK(m)?LINK:S_ISDIR(m)?F_DIR:S_ISREG(m)?FI
 static void local(Scan*s){
 struct stat root;if(lstat(s->root,&root)||!S_ISDIR(root.st_mode)){snprintf(s->error,sizeof s->error,"Not a readable real directory");return;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)return;
-for(int i=0;i<s->count;i++){Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=64||s->count==s->cap){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 int fd=open(v->path,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);if(fd<0){partial(s,i);continue;}DIR *d=fdopendir(fd);if(!d){close(fd);partial(s,i);continue;}
-for(;;){errno=0;struct dirent *e=readdir(d);if(!e){if(errno)partial(s,i);break;}if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
-char p[PATH_CAP];struct stat st;if(!join(p,sizeof p,v->path,e->d_name)||fstatat(fd,e->d_name,&st,AT_SYMLINK_NOFOLLOW)){partial(s,i);continue;}Kind k=kind(st.st_mode);
-if(k==F_DIR&&st.st_dev!=root.st_dev){partial(s,i);continue;}if(add(s,i,e->d_name,p,k,k==FILE_NODE||k==LINK?(uint64_t)st.st_size:0,(uint64_t)st.st_mtime)<0)break;}
+for(;;){if(s->stop&&s->stop(s->context)){partial(s,i);break;}errno=0;struct dirent *e=readdir(d);if(!e){if(errno)partial(s,i);break;}if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+char p[PATH_CAP];struct stat st;if(!join(p,sizeof p,s->nodes[i].path,e->d_name)||fstatat(fd,e->d_name,&st,AT_SYMLINK_NOFOLLOW)){partial(s,i);continue;}Kind k=kind(st.st_mode);
+if(st.st_dev!=root.st_dev){partial(s,i);continue;}if(add(s,i,e->d_name,p,k,k==FILE_NODE||k==LINK?(uint64_t)st.st_size:0,(uint64_t)st.st_mtime)<0)break;}
 closedir(d);}
 }
 #endif
@@ -154,10 +159,10 @@ static void remote(Scan*s,Remote*r){
 Conn c;if(!ssh(r,&c,s->error,sizeof s->error))return;LIBSSH2_SFTP_ATTRIBUTES a={0};
 if(libssh2_sftp_lstat(c.f,r->path,&a)||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(a.permissions)!=F_DIR){snprintf(s->error,sizeof s->error,"Remote root is not a real directory");goto end;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)goto end;
-for(int i=0;i<s->count;i++){Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=64||s->count==s->cap){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 Remote loc;if(!parse_remote(v->path,&loc)){partial(s,i);continue;}LIBSSH2_SFTP_ATTRIBUTES current={0};if(libssh2_sftp_lstat(c.f,loc.path,&current)||!(current.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(current.permissions)!=F_DIR){partial(s,i);continue;}LIBSSH2_SFTP_HANDLE*h=libssh2_sftp_opendir(c.f,loc.path);if(!h){partial(s,i);continue;}
-char name[1024],p[PATH_CAP];for(;;){memset(&a,0,sizeof a);int n=libssh2_sftp_readdir(h,name,sizeof name-1,&a);if(n<=0){if(n<0)partial(s,i);break;}name[n]=0;if(!strcmp(name,".")||!strcmp(name,".."))continue;
-if(strchr(name,'/')||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!join(p,sizeof p,v->path,name)){partial(s,i);continue;}Kind k=remote_kind(a.permissions);
+char name[1024],p[PATH_CAP];for(;;){if(s->stop&&s->stop(s->context)){partial(s,i);break;}memset(&a,0,sizeof a);int n=libssh2_sftp_readdir(h,name,sizeof name-1,&a);if(n<=0){if(n<0)partial(s,i);break;}name[n]=0;if(!strcmp(name,".")||!strcmp(name,".."))continue;
+if(strchr(name,'/')||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!join(p,sizeof p,s->nodes[i].path,name)){partial(s,i);continue;}Kind k=remote_kind(a.permissions);
 if(add(s,i,name,p,k,k==FILE_NODE||k==LINK?(uint64_t)a.filesize:0,(uint64_t)a.mtime)<0)break;}libssh2_sftp_closedir(h);}
 end:disconnect(&c);}
 Scan *scan_path(const char*p,int cap){Scan*s=calloc(1,sizeof *s);if(!s)return NULL;s->cap=cap<1?1:cap>SCAN_CAP?SCAN_CAP:cap;s->nodes=calloc(s->cap,sizeof(Node));if(!s->nodes){free(s);return NULL;}
@@ -324,6 +329,7 @@ if(op==OP_RENAME)ok=syscall(SYS_renameat2,AT_FDCWD,src,AT_FDCWD,dst,1)==0;
 #endif
 snprintf(err,en,ok?"Local operation complete":"Operation refused or failed (permissions, existing destination, or nonempty folder)");return ok;
 }
+#include "duplicates_impl.h"
 struct Job{char path[PATH_CAP],dest[PATH_CAP];FileOp op;Kind kind;int cap;Scan*result;int preview,ok;unsigned char *image;int image_len;char text[16384],error[256];
 #ifdef _WIN32
 HANDLE thread;

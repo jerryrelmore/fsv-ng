@@ -6,7 +6,7 @@
 #define SCAN_CAP 250000
 typedef enum {F_DIR,FILE_NODE,LINK,OTHER} Kind;
 typedef struct {char *name,*path;uint64_t size,mtime;int parent,first,last,next,depth,partial;Kind kind;} Node;
-typedef struct {Node *nodes;int count,cap,partial;char root[PATH_CAP],error[256];} Scan;
+typedef struct {Node *nodes;int count,cap,partial;char root[PATH_CAP],error[256];int analysis;int (*stop)(void*);void (*progress)(void*,int);void *context;} Scan;
 typedef struct {char user[256],host[256],path[PATH_CAP];unsigned port;} Remote;
 typedef struct {float x,y,z,w,h,d;int node;float inner,outer,start,sweep;int segments;} Block;
 enum {LAYOUT_MAP=0,LAYOUT_TREE=1,LAYOUT_RADIAL=2,LAYOUT_TOPOLOGY=3};
