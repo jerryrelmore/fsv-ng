@@ -19,7 +19,7 @@ static const char *vs =
 static const char *fs =
 "#version 330\n"
 "in vec3 p;in vec3 n;in vec4 c;in vec2 uv;out vec4 finalColor;\n"
-"uniform vec3 eye,lightDir,viewFrom;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow,theme,hasAtlas,perfLevel;uniform sampler2D dataAtlas;uniform float invRes,sceneSpan;uniform vec2 atlasSize,tileSize;\n"
+"uniform vec3 eye,lightDir,viewFrom;uniform mat4 lightVP;uniform sampler2D shadowMap;uniform int useShadow,theme,hasAtlas,perfLevel,analysisColors;uniform sampler2D dataAtlas;uniform float invRes,sceneSpan;uniform vec2 atlasSize,tileSize;\n"
 "float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}\n"
 "float stroke(float d,float w){return 1.0-smoothstep(w,w+max(fwidth(d),.0001),abs(d));}\n"
 "vec3 circuit(vec2 q){\n"
@@ -90,7 +90,7 @@ static const char *fs =
 " return plate;\n"
 "}\n"
 "vec3 cyberpunk(vec3 N,vec2 f,bool ground,bool mapped,float rim){\n"
-" vec3 tint=palette(c.a),dark=vec3(.024,.031,.046);\n"
+" vec3 tint=analysisColors!=0?c.rgb:palette(c.a),dark=vec3(.024,.031,.046);\n"
 " float seed=c.a*255.0;\n"
 " float nd=max(dot(N,normalize(vec3(.3,.8,-.5))),0.0);\n"
 " if(ground){\n"
@@ -137,6 +137,7 @@ static const char *fs =
 " vec3 tint=mix(cyan,theme==1?vec3(1.0,.42,.085):ice,warm);\n"
 " tint=mix(tint,vec3(.26,1.0,.57),clamp((c.g-max(c.r,c.b))*2.0,0.0,1.0));\n"
 " if(c.r>.65&&c.g<.45&&c.b<.45)tint=vec3(1.0,.15,.26);\n"
+" if(analysisColors!=0&&!ground)tint=c.rgb;\n"
 " vec3 rgb=vec3(.003,.010,.023)+tint*.045*(.65+.35*abs(N.z));\n"
 " if(N.y>.5){\n"
 "   if(theme==1){vec2 q=p.xz/2.0,dd=min(fract(q),1.0-fract(q));float g=max(stroke(dd.x,.007),stroke(dd.y,.007));rgb+=cyan*g*.23;}\n"
@@ -255,6 +256,8 @@ int at=0;tile_u=-2;tile_v=0;float r=span*.67f,y=-.025f;face(&at,(Vector3){center
 for(int i=0;i<n;i++)cube(&at,&b[i],color(b[i].node));if(reuse){UpdateMeshBuffer(mesh,0,mesh.vertices,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,1,mesh.texcoords,mesh.vertexCount*2*sizeof(float),0);UpdateMeshBuffer(mesh,2,mesh.normals,mesh.vertexCount*3*sizeof(float),0);UpdateMeshBuffer(mesh,3,mesh.colors,mesh.vertexCount*4,0);}else UploadMesh(&mesh,true);have_mesh=1;shadow_dirty=1;}
 void renderer_performance(int level){if(perf_level!=level){perf_level=level;bloom_valid=0;revision++;}}
 void renderer_signs(int enabled){enabled=!!enabled;if(signs_visible!=enabled){signs_visible=enabled;revision++;}}
+static int analysis_colors;
+void renderer_analysis(int enabled){enabled=!!enabled;if(enabled!=analysis_colors){analysis_colors=enabled;revision++;}}
 void renderer_theme(int id){if(id<0||id>3)id=0;if(theme_id!=id){theme_id=id;revision++;shadow_dirty=1;}}
 void renderer_data(const Scan*s,const Block*b,int n,Font f){
 /* Avoid regenerating all metadata textures on color-only changes or when highlights expire. */
@@ -300,7 +303,7 @@ if(have_shader&&shadow_ok&&shadow_dirty&&!animating&&theme_id==0){Camera3D sun={
 BeginTextureMode(sm);ClearBackground(WHITE);BeginMode3D(sun);Matrix view=rlGetMatrixModelview(),proj=rlGetMatrixProjection();DrawMesh(mesh,plain,MatrixIdentity());EndMode3D();EndTextureMode();light_vp=MatrixMultiply(view,proj);shadow_dirty=0;}
 }
 void renderer_draw(Camera3D camera){if(!have_mesh)return;
-if(have_shader){int enabled=shadow_ok&&!animating&&theme_id==0;int has=signs_visible&&atlas_ready;float as[2]={atlas.texture.width?atlas.texture.width:1,atlas.texture.height?atlas.texture.height:1},ts[2]={(float)tile_w,(float)tile_h};SetShaderValue(shader,atlas_size_loc,as,SHADER_UNIFORM_VEC2);SetShaderValue(shader,tile_size_loc,ts,SHADER_UNIFORM_VEC2);SetShaderValue(shader,theme_loc,&theme_id,SHADER_UNIFORM_INT);SetShaderValue(shader,perf_loc,&perf_level,SHADER_UNIFORM_INT);SetShaderValue(shader,atlas_flag_loc,&has,SHADER_UNIFORM_INT);float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);Vector3 from=Vector3Subtract(camera.position,camera.target);SetShaderValue(shader,view_from_loc,&from,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
+if(have_shader){int enabled=shadow_ok&&!animating&&theme_id==0;int has=signs_visible&&atlas_ready;float as[2]={atlas.texture.width?atlas.texture.width:1,atlas.texture.height?atlas.texture.height:1},ts[2]={(float)tile_w,(float)tile_h};SetShaderValue(shader,atlas_size_loc,as,SHADER_UNIFORM_VEC2);SetShaderValue(shader,tile_size_loc,ts,SHADER_UNIFORM_VEC2);SetShaderValue(shader,theme_loc,&theme_id,SHADER_UNIFORM_INT);SetShaderValue(shader,GetShaderLocation(shader,"analysisColors"),&analysis_colors,SHADER_UNIFORM_INT);SetShaderValue(shader,perf_loc,&perf_level,SHADER_UNIFORM_INT);SetShaderValue(shader,atlas_flag_loc,&has,SHADER_UNIFORM_INT);float inv=quality?1.f/quality:0;SetShaderValue(shader,eye_loc,&camera.position,SHADER_UNIFORM_VEC3);Vector3 from=Vector3Subtract(camera.position,camera.target);SetShaderValue(shader,view_from_loc,&from,SHADER_UNIFORM_VEC3);SetShaderValue(shader,use_loc,&enabled,SHADER_UNIFORM_INT);SetShaderValue(shader,res_loc,&inv,SHADER_UNIFORM_FLOAT);SetShaderValue(shader,span_loc,&span,SHADER_UNIFORM_FLOAT);SetShaderValueMatrix(shader,vp_loc,light_vp);
 if(has){int slot=9;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(atlas.texture.id);rlSetUniform(atlas_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}if(enabled){int slot=10;rlEnableShader(shader.id);rlActiveTextureSlot(slot);rlEnableTexture(sm.depth.id);rlSetUniform(map_loc,&slot,SHADER_UNIFORM_INT,1);rlActiveTextureSlot(0);}}
 rlSetClipPlanes(.05,fmaxf(1000,Vector3Distance(camera.position,center)+span*12));BeginMode3D(camera);DrawMesh(mesh,have_shader?lit:plain,MatrixIdentity());EndMode3D();}
 /* Cache the entire post-processed viewport. An idle frame is one texture

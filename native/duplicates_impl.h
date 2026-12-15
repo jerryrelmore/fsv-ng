@@ -23,7 +23,8 @@ static void da_set(DAtomic *v,int x){atomic_store(v,x);}
 #endif
 struct DupJob{
  DAtomic cancel,ready,stage,done,total,scanned;
- int cache,action,ok,base;
+ int cache,action,ok,base,json;
+ const DupResult *export_result;
  char *roots,*keep,*victim;DStamp keep_stamp,victim_stamp;
  char message[256];
  DupResult *result;
@@ -164,6 +165,7 @@ static int dnormal_root(const char*p,char*out){
  char *full=realpath(p,NULL);if(!full)return 0;int ok=cp(out,PATH_CAP,full);free(full);return ok;
 #endif
 }
+int dup_normalize_path(const char*p,char out[PATH_CAP]){return p&&*p&&dnormal_root(p,out);}
 static int doverlap(const char*a,const char*b){
  size_t n=strlen(a),m=strlen(b);if(n>m)return doverlap(b,a);
 #ifdef _WIN32
@@ -226,7 +228,13 @@ static int ddir_classes(DupJob*j,DupResult*r,DMeta*m){
 typedef struct {int node,klass;const char*path;} DClass;
 static int dclass_cmp(const void*a,const void*b){const DClass*x=a,*y=b;if(x->klass!=y->klass)return x->klass<y->klass?-1:1;return strcmp(x->path,y->path);}
 typedef struct {int node;const char*path;} DPath;
-static int dpath_cmp(const void*a,const void*b){return strcmp(((const DPath*)a)->path,((const DPath*)b)->path);}
+static int dpath_order(const char*a,const char*b){
+#ifdef _WIN32
+ if(!dremote(a)&&!dremote(b)){while(*a&&*b){unsigned char x=*a++,y=*b++;if(x=='\\')x='/';if(y=='\\')y='/';if(x!=y)return x<y?-1:1;}return (unsigned char)*a-(unsigned char)*b;}
+#endif
+ return strcmp(a,b);
+}
+static int dpath_cmp(const void*a,const void*b){return dpath_order(((const DPath*)a)->path,((const DPath*)b)->path);}
 static int dgroups(DupResult*r,DMeta*m){
  int n=r->scan->count;Node*v=r->scan->nodes;DClass*cl=malloc((size_t)n*sizeof *cl);DPath*paths=malloc((size_t)n*sizeof *paths);
  r->groups=calloc((size_t)(n/2+1),sizeof *r->groups);r->members=malloc((size_t)n*sizeof *r->members);r->path_index=malloc((size_t)n*sizeof *r->path_index);
@@ -245,8 +253,8 @@ static int dgroups(DupResult*r,DMeta*m){
     for(int t=i;t<end;t++){int id=cl[t].node;if(m[id].stamp.links>1){keeper=id;break;}if(keeper<0&&m[id].stamp.links)keeper=id;}
    }
    if(keeper<0)keeper=first;r->entries[keeper].flags|=DUP_KEEPER;
-   for(int t=i;t<end;t++){int id=cl[t].node;r->members[r->member_count++]=id;r->entries[id].group=g;
-    if(q->kind==FILE_NODE&&id!=keeper&&m[id].stamp.links==1){r->entries[id].flags|=DUP_RECLAIM;r->entries[id].waste=v[id].size;q->savings=dadd(q->savings,v[id].size);}
+   for(int t=i;t<end;t++){int id=cl[t].node;r->members[r->member_count++]=id;r->entries[id].group=g;if(dremote(v[id].path))r->entries[id].flags|=DUP_REMOTE;
+    if(q->kind==FILE_NODE&&id!=keeper&&m[id].stamp.links==1&&!didentical(&m[id].stamp,&m[keeper].stamp)){r->entries[id].flags|=DUP_RECLAIM;r->entries[id].waste=v[id].size;q->savings=dadd(q->savings,v[id].size);}
    }
    r->savings=dadd(r->savings,q->savings);
   }i=end;
@@ -320,10 +328,11 @@ end:r->canceled=dstop(j);if(r->canceled)r->partial=1;return r;
 void dup_free(DupResult*r){if(r){scan_free(r->scan);free(r->entries);free(r->groups);free(r->members);free(r->path_index);free(r->private_data);free(r);}}
 int dup_lookup(const DupResult*r,const char*p){
  if(!r||!r->path_index||!p)return -1;int lo=0,hi=r->scan->count;
- while(lo<hi){int mid=lo+(hi-lo)/2,id=r->path_index[mid],c=strcmp(r->scan->nodes[id].path,p);if(c<0)lo=mid+1;else if(c>0)hi=mid;else return id;}return -1;
+ while(lo<hi){int mid=lo+(hi-lo)/2,id=r->path_index[mid],c=dpath_order(r->scan->nodes[id].path,p);if(c<0)lo=mid+1;else if(c>0)hi=mid;else return id;}return -1;
 }
 static void daction_run(DupJob*j){
  dphase(j,DUP_ACTION,0);char*msg=j->message;
+ if(j->action==DUP_EXPORT){if(!dstop(j))j->ok=dup_export(j->export_result,j->victim,j->json,msg,256);return;}
  if(dremote(j->keep)||dremote(j->victim)||!safe_local_write_path(j->keep)||!safe_local_write_path(j->victim)){snprintf(msg,256,"Cleanup requires local regular files.");return;}
  if(j->victim_stamp.links!=1||!j->keep_stamp.links||didentical(&j->keep_stamp,&j->victim_stamp)){snprintf(msg,256,"Refused: hard-linked or unidentified victim.");return;}
  if(dequal(j,j->keep,&j->keep_stamp,j->victim,&j->victim_stamp,NULL)!=1){snprintf(msg,256,"Files changed, differ, or cannot be read. Rescan before cleanup.");return;}
@@ -382,6 +391,7 @@ DupJob*dup_action_start(const DupResult*r,int keeper,int victim,int action){
  DupJob*j=calloc(1,sizeof *j);if(!j)return NULL;j->keep=DUP(r->scan->nodes[keeper].path);j->victim=DUP(r->scan->nodes[victim].path);j->keep_stamp=m[keeper].stamp;j->victim_stamp=m[victim].stamp;j->action=action;
  if(!j->keep||!j->victim){djob_free(j);return NULL;}return dlaunch(j);
 }
+DupJob*dup_export_start(const DupResult*r,const char*path,int json){if(!r||!path||!*path)return NULL;DupJob*j=calloc(1,sizeof *j);if(!j)return NULL;j->action=DUP_EXPORT;j->json=json;j->export_result=r;j->victim=DUP(path);if(!j->victim){djob_free(j);return NULL;}return dlaunch(j);}
 void dup_progress(DupJob*j,DupProgress*p){memset(p,0,sizeof *p);if(j){p->stage=da_get(&j->stage);p->done=da_get(&j->done);p->total=da_get(&j->total);p->scanned=da_get(&j->scanned);p->canceling=da_get(&j->cancel);}}
 void dup_cancel(DupJob*j){if(j)da_set(&j->cancel,1);}
 int dup_ready(DupJob*j){return j&&da_get(&j->ready);}

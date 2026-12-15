@@ -24,8 +24,10 @@ typedef struct {
 } DupResult;
 enum {DUP_ENUM=1,DUP_METADATA,DUP_SAMPLE,DUP_HASH,DUP_VERIFY,DUP_DIRECTORIES,DUP_ACTION,DUP_FINISHED};
 typedef struct {int stage,done,total,scanned,canceling;} DupProgress;
-enum {DUP_REMOVE=1,DUP_SHARE_EXTENTS=2};
+enum {DUP_REMOVE=1,DUP_SHARE_EXTENTS=2,DUP_EXPORT=3};
 DupJob *dup_start(const char *roots,int use_cache);
+DupJob *dup_export_start(const DupResult*,const char *path,int json);
+int dup_normalize_path(const char*,char out[PATH_CAP]);
 DupJob *dup_action_start(const DupResult*,int keeper,int victim,int action);
 void dup_progress(DupJob*,DupProgress*);
 void dup_cancel(DupJob*);

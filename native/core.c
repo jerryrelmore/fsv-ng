@@ -40,7 +40,11 @@
 #include <libssh2.h>
 #include <libssh2_sftp.h>
 static int cp(char *d,size_t n,const char *s){size_t l=strlen(s);if(l>=n)return 0;memcpy(d,s,l+1);return 1;}
-static int join(char *d,size_t n,const char *a,const char *b){size_t l=strlen(a);int k=snprintf(d,n,"%s%s%s",a,(l&&(a[l-1]=='/'||a[l-1]=='\\'))?"":"/",b);return k>=0&&(size_t)k<n;}
+static int join(char *d,size_t n,const char *a,const char *b){size_t l=strlen(a);int sep=l&&a[l-1]=='/';
+#ifdef _WIN32
+if(l&&a[l-1]=='\\'&&strncmp(a,"sftp://",7))sep=1;
+#endif
+int k=snprintf(d,n,"%s%s%s",a,sep?"":"/",b);return k>=0&&(size_t)k<n;}
 const char *home_path(void){
 #ifdef _WIN32
 const char *h=getenv("USERPROFILE");return h?h:"C:/";
@@ -93,7 +97,7 @@ static void local(Scan*s){
 wchar_t w[PATH_CAP];if(!wide(s->root,w,PATH_CAP))return;DWORD a=GetFileAttributesW(w);
 if(a==INVALID_FILE_ATTRIBUTES||kind(a)!=F_DIR){snprintf(s->error,sizeof s->error,"Not a readable real directory");return;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)return;
-for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=(s->analysis?512:64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 char pat[PATH_CAP];if(!join(pat,sizeof pat,v->path,"*")||!wide(pat,w,PATH_CAP)){partial(s,i);continue;}
 WIN32_FIND_DATAW d;HANDLE h=FindFirstFileW(w,&d);if(h==INVALID_HANDLE_VALUE){if(GetLastError()!=ERROR_FILE_NOT_FOUND)partial(s,i);continue;}
 do{if(s->stop&&s->stop(s->context)){partial(s,i);break;}char name[1024],p[PATH_CAP];if(!narrow(d.cFileName,name,sizeof name)){partial(s,i);continue;}if(!strcmp(name,".")||!strcmp(name,".."))continue;
@@ -107,7 +111,7 @@ static Kind kind(mode_t m){return S_ISLNK(m)?LINK:S_ISDIR(m)?F_DIR:S_ISREG(m)?FI
 static void local(Scan*s){
 struct stat root;if(lstat(s->root,&root)||!S_ISDIR(root.st_mode)){snprintf(s->error,sizeof s->error,"Not a readable real directory");return;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)return;
-for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=(s->analysis?512:64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 int fd=open(v->path,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);if(fd<0){partial(s,i);continue;}DIR *d=fdopendir(fd);if(!d){close(fd);partial(s,i);continue;}
 for(;;){if(s->stop&&s->stop(s->context)){partial(s,i);break;}errno=0;struct dirent *e=readdir(d);if(!e){if(errno)partial(s,i);break;}if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
 char p[PATH_CAP];struct stat st;if(!join(p,sizeof p,s->nodes[i].path,e->d_name)||fstatat(fd,e->d_name,&st,AT_SYMLINK_NOFOLLOW)){partial(s,i);continue;}Kind k=kind(st.st_mode);
@@ -159,7 +163,7 @@ static void remote(Scan*s,Remote*r){
 Conn c;if(!ssh(r,&c,s->error,sizeof s->error))return;LIBSSH2_SFTP_ATTRIBUTES a={0};
 if(libssh2_sftp_lstat(c.f,r->path,&a)||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(a.permissions)!=F_DIR){snprintf(s->error,sizeof s->error,"Remote root is not a real directory");goto end;}
 if(add(s,-1,s->root,s->root,F_DIR,0,0)<0)goto end;
-for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if((!s->analysis&&v->depth>=64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
+for(int i=0;i<s->count;i++){if(s->stop&&s->stop(s->context)){s->partial=1;break;}Node*v=&s->nodes[i];if(v->kind!=F_DIR)continue;if(v->depth>=(s->analysis?512:64)||(!s->analysis&&s->count==s->cap)){partial(s,i);continue;}
 Remote loc;if(!parse_remote(v->path,&loc)){partial(s,i);continue;}LIBSSH2_SFTP_ATTRIBUTES current={0};if(libssh2_sftp_lstat(c.f,loc.path,&current)||!(current.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||remote_kind(current.permissions)!=F_DIR){partial(s,i);continue;}LIBSSH2_SFTP_HANDLE*h=libssh2_sftp_opendir(c.f,loc.path);if(!h){partial(s,i);continue;}
 char name[1024],p[PATH_CAP];for(;;){if(s->stop&&s->stop(s->context)){partial(s,i);break;}memset(&a,0,sizeof a);int n=libssh2_sftp_readdir(h,name,sizeof name-1,&a);if(n<=0){if(n<0)partial(s,i);break;}name[n]=0;if(!strcmp(name,".")||!strcmp(name,".."))continue;
 if(strchr(name,'/')||!(a.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!join(p,sizeof p,s->nodes[i].path,name)){partial(s,i);continue;}Kind k=remote_kind(a.permissions);
