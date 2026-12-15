@@ -1,0 +1,64 @@
+name: Import documentation screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/screenshots.yml']
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful native build run ID containing linux-visual-smoke
+        required: true
+        default: '49373812602'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: screenshot-documentation
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run || '49373812602' }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/source-run.json"
+          jq -e '.conclusion == "success" and .name == "Native C build and release" and .head_branch == "main"' "$RUNNER_TEMP/source-run.json" >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-visual-smoke
+          path: ${{ runner.temp }}/fsv-visuals
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run || '49373812602' }}
+      - name: Store screenshot gallery in Git
+        env:
+          SOURCE_RUN: ${{ inputs.source_run || '49373812602' }}
+        run: |
+          set -euo pipefail
+          mkdir -p docs/screenshots
+          for theme in classic grid city cyberpunk; do
+            for layout in mapv treev radial topology; do
+              f="fsv-native-$theme-$layout.png"
+              test -s "$RUNNER_TEMP/fsv-visuals/$f"
+              install -m 644 "$RUNNER_TEMP/fsv-visuals/$f" "docs/screenshots/$f"
+            done
+          done
+          for theme in city cyberpunk; do
+            f="fsv-native-$theme-face-0.png"
+            test -s "$RUNNER_TEMP/fsv-visuals/$f"
+            install -m 644 "$RUNNER_TEMP/fsv-visuals/$f" "docs/screenshots/$f"
+          done
+          sha=$(jq -r '.head_sha' "$RUNNER_TEMP/source-run.json")
+          printf '# Screenshot provenance\n\nCaptured by the Linux graphical smoke test in [GitHub Actions run %s](https://github.com/%s/actions/runs/%s).\n\nSource commit: `%s`.\n\nThese PNG files are the original test screenshots, not generated mockups. The fixture contains synthetic files and folders.\n' "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" "$sha" > docs/screenshots/SOURCE.md
+          git add docs/screenshots
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add genuine FSV-NG graphical test screenshots [skip ci]"
+          git push origin HEAD:main

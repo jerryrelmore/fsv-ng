@@ -2,6 +2,18 @@
 
 A GPL-3.0-only native 3D filesystem explorer for Linux and Windows, inspired by Daniel Richard G.'s original fsv. Built in C11 with raylib/OpenGL and libssh2. No Python runtime or virtual environment is required.
 
+## Screenshots
+
+Explore the same filesystem with four visualizations and four visual themes. These are actual FSV-NG screenshots captured in the Linux graphical test suite.
+
+| MapV · Cyberpunk | TreeV · Classic |
+| :---: | :---: |
+| [![Cyberpunk MapV: size-scaled filesystem buildings](docs/screenshots/fsv-native-cyberpunk-mapv.png)](docs/screenshots/fsv-native-cyberpunk-mapv.png) | [![Classic TreeV: directory platforms](docs/screenshots/fsv-native-classic-treev.png)](docs/screenshots/fsv-native-classic-treev.png) |
+| **Radial · Data City** | **Topology · Neon Grid** |
+| [![Data City radial treemap](docs/screenshots/fsv-native-city-radial.png)](docs/screenshots/fsv-native-city-radial.png) | [![Neon Grid snowflake network topology](docs/screenshots/fsv-native-grid-topology.png)](docs/screenshots/fsv-native-grid-topology.png) |
+
+[View the full screenshot gallery — all 16 layout/theme combinations and close-up examples](docs/screenshots.md).
+
 ## Downloads and installation
 
 Get the platform binary and SHA256SUMS from [GitHub Releases](https://github.com/jerryrelmore/fsv-ng/releases). This is a native prerelease, not a production-grade file manager.
