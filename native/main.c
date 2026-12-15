@@ -1,4 +1,5 @@
 #include "core.h"
+#include "duplicates.h"
 #include "raylib.h"
 #include "raymath.h"
 #include "render_scene.h"
@@ -35,6 +36,15 @@ static float yaw_goal=.8f,pitch_goal=.65f,dist_goal=48;static Vector3 target_goa
 static char text[16384],filter[128];static int filtering;static double next_scan;
 static Vector3 target={0,0,0},eye={0,4,-12};static float yaw=.8f,pitch=.68f,dist=48,flyyaw=0,flypitch=0,scene_span=50;
 static int speed_level=NAV_SPEED_DEFAULT,show_legend=1;
+static DupResult *duplicates;
+static DupJob *duplicate_job;
+static int dup_open,dup_action,dup_cache=1,dup_stale,dup_confirm,dup_field;
+static int dup_visual,dup_links,dup_isolate,dup_sort,dup_kind,dup_group=-1,dup_member=-1,dup_keeper=-1,dup_gscroll,dup_mscroll;
+static int *dup_order,dup_order_count,dup_link_from[MAX_BLOCKS],dup_block_group[MAX_BLOCKS];
+static char dup_roots[PATH_CAP*3],dup_export_path[PATH_CAP],dup_scene_root[PATH_CAP],dup_focus_path[PATH_CAP],dup_status[256];
+static void dup_open_panel(void);
+static void dup_poll(void);
+static void duplicate_panel(int w,int h);
 static Camera3D camera;static Rectangle minimap;static RenderTexture2D viewport;static int vw,vh,rw,rh;static int quality_mode=0,auto_level=0,slow_frames,fast_frames;static unsigned map_generation=1,map_cached;static RenderTexture2D map_cache;static int parent_block[MAX_BLOCKS];static unsigned rendered_frames;static int viewport_dirty=1,old_selection=-2,old_grid=-1;static unsigned old_revision;static Camera3D old_camera;
 static float xmin,xmax,zmin,zmax;
 static Color bg={15,22,32,255},panel={24,35,49,255},muted={154,177,194,255},accent={65,188,229,255};
@@ -84,7 +94,26 @@ static int text_width(const char*s,int size){return (int)ceilf(MeasureTextEx(ui_
 static void log_event(const char*s){if(activity_count==12){memmove(activity,activity+1,11*sizeof activity[0]);activity_count--;}snprintf(activity[activity_count++],sizeof activity[0],"%s",s);}
 static int button(Rectangle r,const char *s,int active){int hover=CheckCollisionPointRec(GetMousePosition(),r);DrawRectangleRounded(r,.23f,5,active?(Color){36,101,131,255}:hover?(Color){51,72,92,255}:(Color){35,49,64,255});int size=15;while(size>12&&MeasureText(s,size)>r.width-10)size--;DrawText(s,(int)(r.x+(r.width-MeasureText(s,size))/2),(int)(r.y+(r.height-size)/2),size,RAYWHITE);return !ui_locked&&hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);}
 static void label_fit(const char*s,int x,int y,int w,int size,Color c){if(w<=0)return;if(MeasureText(s,size)<=w){DrawText(s,x,y,size,c);return;}char buf[1024];snprintf(buf,sizeof buf,"%s",s);size_t n=strlen(buf);while(n&&MeasureText(buf,size)+MeasureText("…",size)>w){do{n--;}while(n&&((unsigned char)buf[n]&0xc0)==0x80);buf[n]=0;}DrawText(buf,x,y,size,c);DrawText("…",x+MeasureText(buf,size),y,size,c);}
-static Color base_color(int i){if(i<0)return (Color){204,99,99,255};Node*n=&scene->nodes[i];if(recent&&recent[i]&&GetTime()<recent_until)return recent[i]==1?(Color){88,220,150,255}:(Color){245,184,79,255};if(color_mode==1){float x=Clamp(log10f(1.f+(float)n->size)/11.f,0,1);return ColorLerp((Color){65,150,206,255},(Color){245,137,75,255},x);}if(color_mode==2){double stamp=(double)n->mtime;
+static int dup_scene_lookup(int i){
+ if(!duplicates||!scene||i<0||i>=scene->count)return -1;const char*p=scene->nodes[i].path;
+ int id=dup_lookup(duplicates,p);if(id>=0||!*dup_scene_root)return id;
+ size_t n=strlen(scene->root);if(strncmp(p,scene->root,n))return -1;
+ const char*tail=p+n;char full[PATH_CAP];size_t rootlen=strlen(dup_scene_root);
+ if(*tail&&tail[0]!='/'&&tail[0]!='\\'&&rootlen&&dup_scene_root[rootlen-1]!='/'&&dup_scene_root[rootlen-1]!='\\'){
+  if(snprintf(full,sizeof full,"%s/%s",dup_scene_root,tail)>=(int)sizeof full)return -1;
+ }else if(snprintf(full,sizeof full,"%s%s",dup_scene_root,tail)>=(int)sizeof full)return -1;
+ return dup_lookup(duplicates,full);
+}
+static Color dup_group_color(int g){return ColorFromHSV(fmodf((float)(g%4096)*137.50776f,360.f),.72f,.96f);}
+static Color dup_color(int id){
+ if(id<0||!duplicates||!duplicates->entries)return (Color){59,70,84,255};
+ DupEntry*e=duplicates->entries+id;
+ if(dup_visual==1)return e->group>=0?dup_group_color(e->group):(Color){59,70,84,255};
+ if(!e->waste)return (Color){59,70,84,255};
+ float v=Clamp(log10f(1.f+(float)e->waste)/fmaxf(1,log10f(1.f+(float)duplicates->savings)),0,1);
+ return ColorLerp((Color){250,202,55,255},(Color){255,45,74,255},v);
+}
+static Color base_color(int i){if(i<0)return (Color){204,99,99,255};Node*n=&scene->nodes[i];if(dup_visual&&duplicates)return dup_color(dup_scene_lookup(i));if(recent&&recent[i]&&GetTime()<recent_until)return recent[i]==1?(Color){88,220,150,255}:(Color){245,184,79,255};if(color_mode==1){float x=Clamp(log10f(1.f+(float)n->size)/11.f,0,1);return ColorLerp((Color){65,150,206,255},(Color){245,137,75,255},x);}if(color_mode==2){double stamp=(double)n->mtime;
 #ifdef _WIN32
 if(strncmp(current,"sftp://",7))stamp=stamp/10000000.0-11644473600.0;
 #endif
@@ -96,7 +125,31 @@ static void close_preview(void){preview=0;media_confirm=0;media_close();if(image
 static void bounds(void){xmin=zmin=1e30f;xmax=zmax=-1e30f;for(int i=0;i<count;i++){Block*b=&blocks[i];xmin=fminf(xmin,b->x-b->w/2);xmax=fmaxf(xmax,b->x+b->w/2);zmin=fminf(zmin,b->z-b->d/2);zmax=fmaxf(zmax,b->z+b->d/2);}if(!count){xmin=zmin=-10;xmax=zmax=10;}scene_span=fmaxf(10,fmaxf(xmax-xmin,zmax-zmin));}
 static void fit(void){target_goal=(Vector3){(xmin+xmax)/2,0,(zmin+zmax)/2};dist_goal=scene_span*1.6f;yaw_goal=.8f;pitch_goal=tree==LAYOUT_TOPOLOGY?1.45f:.65f;mode=0;walk_elevated=0;if(captured){EnableCursor();captured=0;}}
 static void apply_walk_pose(WalkPose p){eye=(Vector3){p.x,p.y,p.z};}
-static void rebuild(int frame){map_generation++;anim_count=0;renderer_animation(0);count=make_layout(scene,blocks,MAX_BLOCKS,depth,tree,uniform);bounds();
+typedef struct {int group,block;} DupVisible;
+static int dup_visible_cmp(const void*a,const void*b){const DupVisible*x=a,*y=b;return x->group!=y->group?(x->group<y->group?-1:1):x->block-y->block;}
+static void dup_prepare_scene(void){
+ dup_scene_root[0]=0;
+ if(duplicates&&scene)dup_normalize_path(scene->root,dup_scene_root);
+ if(duplicates&&dup_isolate&&scene&&duplicates->entries){
+  unsigned char*keep=calloc((size_t)scene->count,1);
+  if(keep){for(int i=scene->count-1;i>=0;i--){int d=dup_scene_lookup(i);if(d>=0&&duplicates->entries[d].group>=0)keep[i]=1;if(keep[i]&&scene->nodes[i].parent>=0)keep[scene->nodes[i].parent]=1;}
+   int n=0;for(int i=0;i<count;i++)if(keep[blocks[i].node])blocks[n++]=blocks[i];count=n;free(keep);}
+ }
+ DupVisible list[MAX_BLOCKS];int n=0;
+ for(int i=0;i<count;i++){dup_link_from[i]=-1;dup_block_group[i]=-1;
+  if(duplicates&&dup_links){int d=dup_scene_lookup(blocks[i].node);if(d>=0&&duplicates->entries[d].group>=0&&scene->nodes[blocks[i].node].kind==FILE_NODE){int g=duplicates->entries[d].group;dup_block_group[i]=g;list[n++]=(DupVisible){g,i};}}
+ }
+ qsort(list,(size_t)n,sizeof *list,dup_visible_cmp);
+ for(int i=0;i<n;){int end=i+1;while(end<n&&list[end].group==list[i].group){dup_link_from[list[end].block]=list[i].block;end++;}i=end;}
+ renderer_analysis(dup_visual&&duplicates);
+}
+static Vector3 dup_block_center(const Block*b){float x=b->x,z=b->z;if(b->segments&&b->inner>0){float a=b->start+b->sweep*.5f,r=(b->inner+b->outer)*.5f;x=r*cosf(a);z=r*sinf(a);}return (Vector3){x,b->y+b->h*.5f,z};}
+static void dup_draw_links(void){
+ if(!dup_links||!duplicates)return;for(int i=0;i<count;i++){int j=dup_link_from[i];if(j<0)continue;
+  Vector3 a=dup_block_center(blocks+i),b=dup_block_center(blocks+j);a.y+=.18f;b.y+=.18f;Color c=dup_group_color(dup_block_group[i]);DrawLine3D(a,b,c);
+ }
+}
+static void rebuild(int frame){map_generation++;anim_count=0;renderer_animation(0);count=make_layout(scene,blocks,MAX_BLOCKS,depth,tree,uniform);dup_prepare_scene();bounds();
 for(int i=0;i<count;i++)parent_block[i]=-1;if((tree==LAYOUT_TREE||tree==LAYOUT_TOPOLOGY)&&scene&&count){int *indices=malloc((size_t)scene->count*sizeof(int));if(indices){for(int i=0;i<scene->count;i++)indices[i]=-1;for(int i=0;i<count;i++)indices[blocks[i].node]=i;for(int i=0;i<count;i++){int parent=scene->nodes[blocks[i].node].parent;if(parent>=0)parent_block[i]=indices[parent];}free(indices);}}if(mode==1&&!frame)apply_walk_pose(walk_elevated?walk_air_reconcile(blocks,count,(WalkPose){eye.x,eye.y,eye.z}):walk_reconcile(blocks,count,(WalkPose){eye.x,eye.y,eye.z}));renderer_data(scene,blocks,count,building_font());if(scene)renderer_rebuild(blocks,count,base_color,xmin,xmax,zmin,zmax);if(frame){fit();target=target_goal;dist=dist_goal;yaw=yaw_goal;pitch=pitch_goal;}}
 static void set_theme(int id,int save){if(id<0||id>3)return;theme_id=id;
 if(id==0){bg=(Color){15,22,32,255};panel=(Color){24,35,49,255};muted=(Color){154,177,194,255};accent=(Color){65,188,229,255};}
@@ -108,7 +161,7 @@ static Block tiny(Block b){b.y-=b.h*.5f;b.h=.02f;b.y+=.01f;b.w=fmaxf(.02f,b.w*.1
 static void sort_snapshot(Scan*s,int*ids);
 static int lookup_snapshot(Scan*s,int*ids,const char*p);
 static void transition(Scan*old,Block*before,int n){
-if(!animate||mode==1||tree==LAYOUT_RADIAL||!old||!scene||!n||!count)return;
+if(!animate||mode==1||tree==LAYOUT_RADIAL||dup_visual||dup_links||dup_isolate||!old||!scene||!n||!count)return;
 int *ids=malloc((size_t)old->count*sizeof(int)),*block_ids=malloc((size_t)old->count*sizeof(int));if(!ids||!block_ids){free(ids);free(block_ids);return;}for(int i=0;i<old->count;i++){ids[i]=i;block_ids[i]=-1;}sort_snapshot(old,ids);for(int i=0;i<n;i++)block_ids[before[i].node]=i;
 int changed=0;unsigned char seen[MAX_BLOCKS]={0};anim_count=count;
 for(int i=0;i<count;i++){Block b=blocks[i];anim_to[i]=b;anim_from[i]=tiny(b);int found=0;const char*p=scene->nodes[b.node].path;int id=lookup_snapshot(old,ids,p);int j=id>=0?block_ids[id]:-1;if(j>=0){anim_from[i]=before[j];anim_from[i].node=b.node;seen[j]=1;found=1;}
@@ -171,14 +224,15 @@ static int pick(Ray r){return pick_surface(r,NULL);}
 static Vector2 map_point(float x,float z){float span=fmaxf(1,scene_span);return (Vector2){minimap.x+minimap.width/2+(x-(xmin+xmax)/2)/span*(minimap.width-12),minimap.y+minimap.height/2+(z-(zmin+zmax)/2)/span*(minimap.height-12)};}
 static int quality_level(void){return quality_mode?quality_mode-1:auto_level;}
 static Rectangle legend_rect(int w){return (Rectangle){w-258,BAR+(show_map?195:10),248,274};}
-static Rectangle speed_rect(int h){return (Rectangle){SIDE+12,h-85,311,28};}
+static Rectangle speed_rect(int h){return (Rectangle){SIDE+12,h-85,432,28};}
 static void controls(int w,int h){
  Vector2 mouse=GetMousePosition(),delta=GetMouseDelta();
  int view=mouse.x>SIDE&&mouse.y>BAR&&mouse.y<h-28&&!CheckCollisionPointRec(mouse,speed_rect(h))&&(!show_legend||!CheckCollisionPointRec(mouse,legend_rect(w)))&&(!show_map||!CheckCollisionPointRec(mouse,minimap));
  float dt=fminf(GetFrameTime(),.05f);
  if(!IsWindowFocused()&&captured){EnableCursor();captured=0;}
- int active=IsWindowFocused()&&!editing&&!filtering&&!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles;
+ int active=IsWindowFocused()&&!editing&&!filtering&&!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles&&!dup_open;
  if(active){
+  if(IsKeyPressed(KEY_F8)){dup_open_panel();return;}
   if(IsKeyPressed(KEY_T))set_theme((theme_id+1)%4,1);
   if(IsKeyPressed(KEY_HOME)||IsKeyPressed(KEY_F))fit();
   if(IsKeyPressed(KEY_P)){quality_mode=(quality_mode+1)%4;slow_frames=fast_frames=0;viewport_dirty=1;}
@@ -288,7 +342,8 @@ static void legend_row(int x,int y,Color c,const char *label){DrawRectangle(x,y+
 static void draw_legend(int w){Rectangle r=legend_rect(w);int x=(int)r.x+12,y=(int)r.y+10;
 DrawRectangleRec(r,ColorAlpha(panel,.97f));DrawRectangleLinesEx(r,1,muted);DrawText("Filesystem legend",x,y,17,accent);
 if(button((Rectangle){r.x+r.width-53,r.y+5,46,25},"Hide",0))show_legend=0;
-y+=30;DrawText(color_mode==0?"Type colors (list/map)":color_mode==1?"Size colors (log scale)":"Age colors (30 days)",x,y,15,muted);y+=22;
+y+=30;if(dup_visual&&duplicates){DrawText(dup_visual==1?"Duplicate group colors":"Redundant logical bytes",x,y,15,muted);y+=25;legend_row(x,y,(Color){59,70,84,255},"No match / no waste");y+=22;if(dup_visual==1){legend_row(x,y,dup_group_color(0),"Same group = same color");y+=22;legend_row(x,y,dup_group_color(1),"Different group");}else{DrawRectangleGradientH(x,y,220,14,(Color){250,202,55,255},(Color){255,45,74,255});y+=22;DrawText("Less                  More",x,y,14,RAYWHITE);}DrawText("Analysis snapshot; F8 for report",x,(int)r.y+252,13,muted);return;}
+DrawText(color_mode==0?"Type colors (list/map)":color_mode==1?"Size colors (log scale)":"Age colors (30 days)",x,y,15,muted);y+=22;
 if(color_mode==0){
  legend_row(x,y,(Color){68,128,160,255},"Directory");y+=17;
  legend_row(x,y,(Color){101,157,211,255},"Other regular file");y+=17;
@@ -310,6 +365,151 @@ legend_row(x,y,(Color){255,208,92,255},"Selected");y+=17;
 legend_row(x,y,(Color){88,220,150,255},"New / created");y+=17;
 legend_row(x,y,(Color){245,184,79,255},"Modified");y+=17;
 if(theme_id)DrawText(theme_id==3?"Neon hues = path accents":"Neon hues = styled colors",x,(int)r.y+252,13,muted);
+}
+static int dup_group_cmp(const void*a,const void*b){
+ int i=*(const int*)a,j=*(const int*)b;DupGroup*x=duplicates->groups+i,*y=duplicates->groups+j;
+ uint64_t u=dup_sort==0?x->savings:dup_sort==1?(uint64_t)x->count:x->size,v=dup_sort==0?y->savings:dup_sort==1?(uint64_t)y->count:y->size;
+ if(u!=v)return u>v?-1:1;return i-j;
+}
+static void dup_pick_group(int g){
+ dup_group=g;dup_member=dup_keeper=-1;dup_mscroll=0;
+ if(!duplicates||g<0||g>=duplicates->group_count)return;
+ DupGroup*q=duplicates->groups+g;dup_member=duplicates->members[q->first];
+ for(int i=0;i<q->count;i++){int id=duplicates->members[q->first+i];if(duplicates->entries[id].flags&DUP_KEEPER)dup_keeper=id;if(duplicates->entries[id].flags&DUP_RECLAIM)dup_member=id;}
+ if(dup_keeper<0)dup_keeper=duplicates->members[q->first];
+ for(int i=0;i<q->count;i++)if(duplicates->members[q->first+i]==dup_member){dup_mscroll=i>2?i-2:0;break;}
+}
+static void dup_order_build(void){
+ free(dup_order);dup_order=NULL;dup_order_count=dup_gscroll=0;dup_pick_group(-1);
+ if(!duplicates||!duplicates->group_count)return;
+ dup_order=malloc((size_t)duplicates->group_count*sizeof *dup_order);if(!dup_order)return;
+ for(int i=0;i<duplicates->group_count;i++)if(!dup_kind||(dup_kind==1&&duplicates->groups[i].kind==FILE_NODE)||(dup_kind==2&&duplicates->groups[i].kind==F_DIR))dup_order[dup_order_count++]=i;
+ qsort(dup_order,(size_t)dup_order_count,sizeof *dup_order,dup_group_cmp);if(dup_order_count)dup_pick_group(dup_order[0]);
+}
+static void dup_open_panel(void){
+ if(captured){EnableCursor();captured=0;}editing=filtering=0;dup_field=0;dup_open=1;
+ if(!*dup_roots)snprintf(dup_roots,sizeof dup_roots,"%s",*current?current:home_path());
+ if(!*dup_export_path)snprintf(dup_export_path,sizeof dup_export_path,"%s/fsv-duplicates.csv",home_path());
+}
+static void dup_start_ui(void){
+ if(duplicate_job)return;
+ duplicate_job=dup_start(dup_roots,dup_cache);dup_action=0;dup_field=0;
+ snprintf(dup_status,sizeof dup_status,duplicate_job?"Scanning selected locations; close this panel to continue browsing.":"Could not start duplicate analysis.");
+}
+static int dup_center_visible(const char*p){
+ if(!scene)return 0;
+ int match=dup_lookup(duplicates,p);
+ for(int i=0;i<count;i++)if(!strcmp(scene->nodes[blocks[i].node].path,p)||(match>=0&&dup_scene_lookup(blocks[i].node)==match)){
+  if(captured){EnableCursor();captured=0;}mode=0;walk_elevated=0;selected=blocks[i].node;target_goal=dup_block_center(blocks+i);
+  dist_goal=fmaxf(5,fmaxf(blocks[i].h,fmaxf(blocks[i].w,blocks[i].d))*2.f);
+  return 1;
+ }return 0;
+}
+static void dup_reveal(int id,int center){
+ if(!duplicates||id<0||id>=duplicates->scan->count)return;Node*n=duplicates->scan->nodes+id;
+ if(center&&dup_center_visible(n->path)){dup_open=0;return;}
+ char path[PATH_CAP];if(n->kind==F_DIR)snprintf(path,sizeof path,"%s",n->path);else if(!parent_path(n->path,path,sizeof path))return;
+ if(center||!strncmp(path,"sftp://",7)){
+  if(job){snprintf(dup_status,sizeof dup_status,"Wait for the active filesystem scan to finish.");return;}
+  if(center)snprintf(dup_focus_path,sizeof dup_focus_path,"%s",n->path);
+  dup_open=0;start(path,0,1);
+ }else if(!open_directory(path))snprintf(dup_status,sizeof dup_status,"Could not open directory.");
+}
+static void dup_poll(void){
+ if(duplicate_job&&dup_ready(duplicate_job)){
+  if(dup_action){int a=dup_action;int ok=dup_action_take(duplicate_job,dup_status,sizeof dup_status);duplicate_job=NULL;dup_action=0;
+   if(a!=DUP_EXPORT&&ok){dup_stale=1;msg(dup_status);}}
+  else{DupResult*r=dup_take(duplicate_job);duplicate_job=NULL;
+   if(r&&!r->canceled&&r->scan&&r->entries){dup_free(duplicates);duplicates=r;dup_stale=0;dup_order_build();char sz[40];size_text(r->savings,sz,sizeof sz);snprintf(dup_status,sizeof dup_status,"%d file groups, %d directory groups; %s logical savings%s",r->file_groups,r->dir_groups,sz,r->partial?" (partial scan)":"");if(*r->error)snprintf(dup_status,sizeof dup_status,"%s",r->error);if(dup_visual||dup_links||dup_isolate)rebuild(0);}
+   else{snprintf(dup_status,sizeof dup_status,"%s",r&&r->canceled?"Analysis canceled; previous report retained.":r&&*r->error?r->error:"Analysis failed.");dup_free(r);}
+  }msg(dup_status);
+ }
+ if(*dup_focus_path&&!job){if(!dup_center_visible(dup_focus_path))msg("Location opened; selected entry is outside the visible layout limit.");dup_focus_path[0]=0;}
+}
+static void dup_field_draw(Rectangle r,char*value,size_t cap,int field){
+ DrawRectangleRec(r,dup_field==field?(Color){53,77,91,255}:bg);
+ if(ui_press()&&CheckCollisionPointRec(GetMousePosition(),r))dup_field=field;
+ if(dup_field==field&&!ui_locked){input_text(value,cap);if(IsKeyPressed(KEY_ENTER))dup_field=0;}
+ const char*p=value;while(*p&&MeasureText(p,15)>r.width-14){p++;while(*p&&((unsigned char)*p&0xc0)==0x80)p++;}
+ label_fit(p,(int)r.x+7,(int)r.y+7,(int)r.width-14,15,RAYWHITE);
+}
+static const char*dup_stage_name(int s){switch(s){case DUP_ENUM:return "Enumerating directories";case DUP_METADATA:return "Reading file identity";case DUP_SAMPLE:return "Sampling candidate files";case DUP_HASH:return "Hashing candidates";case DUP_VERIFY:return "Verifying exact bytes";case DUP_DIRECTORIES:return "Matching directory trees";case DUP_ACTION:return "Running requested action";default:return "Starting";}}
+static void dup_date(const Node*v,char*out,size_t n){
+ uint64_t stamp=v->mtime;
+#ifdef _WIN32
+ if(strncmp(v->path,"sftp://",7)){if(stamp<UINT64_C(116444736000000000)){snprintf(out,n,"Unknown date");return;}stamp=(stamp-UINT64_C(116444736000000000))/UINT64_C(10000000);}
+#endif
+ time_t t=(time_t)stamp;struct tm *tm=localtime(&t);if(!tm||!strftime(out,n,"%Y-%m-%d %H:%M",tm))snprintf(out,n,"Unknown date");
+}
+static void duplicate_panel(int w,int h){
+ Rectangle r={SIDE+8,BAR+10,(float)w-SIDE-16,(float)h-BAR-46};int x=(int)r.x+10,y=(int)r.y,W=(int)r.width-20;
+ DrawRectangle(0,0,w,h,(Color){0,0,0,175});DrawRectangleRec(r,panel);
+ DrawText("Duplicate files and storage analysis",x,y+12,22,accent);
+ if(button((Rectangle){r.x+r.width-78,r.y+7,68,28},"Close",0)||IsKeyPressed(KEY_ESCAPE)){dup_open=dup_confirm=dup_field=0;return;}
+ if(dup_confirm){
+  DrawText(dup_confirm==DUP_REMOVE?"Permanently remove one duplicate?":"Share identical extents (Linux)?",x,y+60,19,dup_confirm==DUP_REMOVE?ORANGE:accent);
+  DrawText("Keep this file:",x,y+100,16,muted);label_fit(duplicates->scan->nodes[dup_keeper].path,x,y+122,W,16,RAYWHITE);
+  DrawText("Selected duplicate:",x,y+155,16,muted);label_fit(duplicates->scan->nodes[dup_member].path,x,y+178,W,16,RAYWHITE);
+  DrawText(dup_confirm==DUP_REMOVE?"Permanent deletion, not the trash. Back up important files first.":"Kernel verifies identical bytes; filenames and metadata stay intact.",x,y+220,15,RAYWHITE);
+  DrawText("Both files will be rechecked against the report before proceeding.",x,y+247,15,muted);
+  DrawText("Do not use cleanup in directories being modified by other users.",x,y+271,15,muted);
+  if(button((Rectangle){x,y+312,145,34},"Confirm action",0)&&!duplicate_job){duplicate_job=dup_action_start(duplicates,dup_keeper,dup_member,dup_confirm);dup_action=duplicate_job?dup_confirm:0;dup_confirm=0;snprintf(dup_status,sizeof dup_status,duplicate_job?"Rechecking both files in background...":"Action refused: requires distinct, eligible local files.");}
+  if(button((Rectangle){x+155,y+312,100,34},"Back",0))dup_confirm=0;return;
+ }
+ dup_field_draw((Rectangle){x,y+43,W,29},dup_roots,sizeof dup_roots,1);
+ if(button((Rectangle){x,y+77,102,28},"Use current",0)&&!duplicate_job){snprintf(dup_roots,sizeof dup_roots,"%s",*current?current:home_path());dup_field=0;}
+ if(button((Rectangle){x+106,y+77,92,28},"Analyze",0)&&!duplicate_job)dup_start_ui();
+ if(button((Rectangle){x+202,y+77,102,28},dup_cache?"Cache on":"Cache off",dup_cache)&&!duplicate_job)dup_cache=!dup_cache;
+ if(duplicate_job&&dup_action!=DUP_EXPORT&&button((Rectangle){x+308,y+77,80,28},"Cancel",0))dup_cancel(duplicate_job);
+ label_fit("Enter mounted disk root or multiple roots separated by ' | '. SFTP reads file contents.",x,y+109,W,14,muted);
+ if(duplicate_job){DupProgress p;dup_progress(duplicate_job,&p);label_fit(TextFormat("%s%s: %d / %d, %d entries",p.canceling?"Canceling - ":"",dup_stage_name(p.stage),p.done,p.total,p.scanned),x,y+129,W,15,accent);if(p.total>0)DrawRectangle(x,y+148,(int)(W*Clamp((float)p.done/p.total,0,1)),3,accent);}
+ else label_fit(*dup_status?dup_status:"Read-only scan until a cleanup action is explicitly confirmed.",x,y+129,W,15,accent);
+ int foot=(int)(r.y+r.height)-150,top=y+179,listw=(int)(W*.42f),right=x+listw+8,memberw=W-listw-8;
+ const char*sorts[]={"Savings","Copies","Size"};const char*kinds[]={"All groups","Files","Directories"};
+ if(button((Rectangle){x,y+151,100,25},sorts[dup_sort],0)){dup_sort=(dup_sort+1)%3;dup_order_build();}
+ if(button((Rectangle){x+104,y+151,110,25},kinds[dup_kind],0)){dup_kind=(dup_kind+1)%3;dup_order_build();}
+ if(duplicates){char sz[40];size_text(duplicates->savings,sz,sizeof sz);label_fit(TextFormat("%s savings / %d cached%s",sz,duplicates->cache_hits,dup_stale?" / STALE":""),x+218,y+156,W-218,14,muted);}
+ int rows=(foot-top)/23;if(rows<1)rows=1;
+ Rectangle left={x,top,listw,rows*23.f},rightrect={right,top,memberw,rows*23.f};DrawRectangleRec(left,bg);DrawRectangleRec(rightrect,bg);
+ Vector2 mouse=GetMousePosition();int wheel=(int)GetMouseWheelMove();
+ if(CheckCollisionPointRec(mouse,left))dup_gscroll-=wheel*3;
+ int maxscroll=dup_order_count>rows?dup_order_count-rows:0;dup_gscroll=(int)Clamp(dup_gscroll,0,maxscroll);
+ for(int i=0;i<rows&&dup_gscroll+i<dup_order_count;i++){int g=dup_order[dup_gscroll+i];DupGroup*q=duplicates->groups+g;Rectangle rr={x,top+i*23,listw,23};
+  if(g==dup_group||CheckCollisionPointRec(mouse,rr))DrawRectangleRec(rr,(Color){45,76,94,255});
+  DrawRectangle(x+4,top+i*23+5,12,12,dup_group_color(g));char sz[40];size_text(dup_sort==2?q->size:q->savings,sz,sizeof sz);
+  label_fit(TextFormat("%s %d | %d copies | %s",q->kind==F_DIR?"DIR":"FILE",g+1,q->count,sz),x+21,top+i*23+4,listw-25,14,RAYWHITE);
+  if(ui_press()&&CheckCollisionPointRec(mouse,rr)){dup_pick_group(g);dup_field=0;}
+ }
+ if(duplicates&&dup_group>=0){DupGroup*q=duplicates->groups+dup_group;
+  if(CheckCollisionPointRec(mouse,rightrect))dup_mscroll-=wheel*3;
+  dup_mscroll=(int)Clamp(dup_mscroll,0,q->count>rows?q->count-rows:0);
+  for(int i=0;i<rows&&dup_mscroll+i<q->count;i++){int id=duplicates->members[q->first+dup_mscroll+i];Node*v=duplicates->scan->nodes+id;unsigned f=duplicates->entries[id].flags;
+   Rectangle rr={right,top+i*23,memberw,23};if(id==dup_member||CheckCollisionPointRec(mouse,rr))DrawRectangleRec(rr,(Color){45,76,94,255});
+   char date[40];dup_date(v,date,sizeof date);label_fit(TextFormat("%s%s%s  %s  %s",id==dup_keeper?"KEEP ":"",f&DUP_HARDLINK?"LINK ":"",f&DUP_REMOTE?"SSH ":"",date,v->path),right+5,top+i*23+4,memberw-10,14,RAYWHITE);
+   if(ui_press()&&CheckCollisionPointRec(mouse,rr)){dup_field=0;if(id==dup_member&&last_click_region==3&&GetTime()-last_click<.4)dup_reveal(id,0);dup_member=id;last_click_region=3;last_click=GetTime();}
+  }
+ }
+ if(duplicates&&dup_member>=0)label_fit(duplicates->scan->nodes[dup_member].path,x,foot+3,W,15,RAYWHITE);
+ int by=foot+25;
+ if(button((Rectangle){x,by,70,26},"Reveal",0)&&dup_member>=0)dup_reveal(dup_member,0);
+ if(button((Rectangle){x+74,by,70,26},"Center",0)&&dup_member>=0)dup_reveal(dup_member,1);
+ if(button((Rectangle){x+148,by,80,26},"Copy path",0)&&dup_member>=0)SetClipboardText(duplicates->scan->nodes[dup_member].path);
+ if(button((Rectangle){x+232,by,110,26},"Keep selected",0)&&dup_member>=0&&!duplicate_job)dup_keeper=dup_member;
+ int can=duplicates&&!dup_stale&&!duplicate_job&&dup_group>=0&&duplicates->groups[dup_group].kind==FILE_NODE&&dup_keeper>=0&&dup_member>=0&&dup_keeper!=dup_member&&!(duplicates->entries[dup_keeper].flags&DUP_REMOTE)&&!(duplicates->entries[dup_member].flags&(DUP_REMOTE|DUP_HARDLINK));
+ if(can&&button((Rectangle){x+346,by,86,26},"Remove",0))dup_confirm=DUP_REMOVE;
+#ifdef __linux__
+ if(can&&button((Rectangle){x+436,by,115,26},"Share extents",0))dup_confirm=DUP_SHARE_EXTENTS;
+#endif
+ by+=30;
+ if(button((Rectangle){x,by,100,26},"Group colors",dup_visual==1)&&duplicates){dup_visual=dup_visual==1?0:1;rebuild(0);}
+ if(button((Rectangle){x+104,by,88,26},"Links",dup_links)&&duplicates){dup_links=!dup_links;rebuild(0);}
+ if(button((Rectangle){x+196,by,96,26},"Isolate",dup_isolate)&&duplicates){dup_isolate=!dup_isolate;rebuild(0);}
+ if(button((Rectangle){x+296,by,100,26},"Waste",dup_visual==2)&&duplicates){dup_visual=dup_visual==2?0:2;rebuild(0);}
+ if(button((Rectangle){x+400,by,86,26},"Reset view",0)){dup_visual=dup_links=dup_isolate=0;rebuild(0);}
+ by+=30;dup_field_draw((Rectangle){x,by,W-124,26},dup_export_path,sizeof dup_export_path,2);
+ if(button((Rectangle){x+W-120,by,58,26},"CSV",0)&&duplicates&&!duplicate_job){duplicate_job=dup_export_start(duplicates,dup_export_path,0);dup_action=duplicate_job?DUP_EXPORT:0;}
+ if(button((Rectangle){x+W-58,by,58,26},"JSON",0)&&duplicates&&!duplicate_job){duplicate_job=dup_export_start(duplicates,dup_export_path,1);dup_action=duplicate_job?DUP_EXPORT:0;}
+ label_fit("Snapshot only. Savings exclude hard-link aliases and remote files; actual freed space varies.",x,by+31,W,13,muted);
 }
 static void ui(int w,int h){
 DrawRectangle(0,0,w,BAR,panel);DrawRectangle(0,BAR,SIDE,h-BAR,panel);DrawText("FSV-NG  0.7.3",12,8,22,accent);
@@ -375,6 +575,7 @@ if(button((Rectangle){SIDE+12,h-85,28,28},"-",0))speed_level=nav_speed_step(spee
 if(button((Rectangle){SIDE+43,h-85,142,28},TextFormat("Speed: %gx",nav_speed_multiplier(speed_level)),0))speed_level=(speed_level+1)%NAV_SPEED_COUNT;
 if(button((Rectangle){SIDE+188,h-85,28,28},"+",0))speed_level=nav_speed_step(speed_level,1);
 if(button((Rectangle){SIDE+223,h-85,100,28},"Legend (K)",show_legend)){show_legend=!show_legend;if(show_legend)show_activity=0;}
+if(button((Rectangle){SIDE+327,h-85,117,28},duplicate_job?"Analyzing...":"Duplicates",dup_visual||dup_links||dup_isolate))dup_open_panel();
 if(show_map){
  if(!map_cache.id){map_cache=LoadRenderTexture(175,175);map_cached=0;}
  if(map_cache.id){
@@ -388,7 +589,7 @@ if(show_legend)draw_legend(w);
 if(show_activity){int ay=h-28-((activity_count+2)*22);int ax=w-360;DrawRectangle(ax,ay,350,h-28-ay,(Color){18,29,42,245});DrawText("Filesystem activity",ax+10,ay+8,17,accent);for(int z=0;z<activity_count;z++)label_fit(activity[z],ax+10,ay+32+22*z,330,14,RAYWHITE);}
 if(mode){int cx=SIDE+vw/2,cy=BAR+vh/2;DrawLine(cx-8,cy,cx+8,cy,RAYWHITE);DrawLine(cx,cy-8,cx,cy+8,RAYWHITE);DrawText(TextFormat("WALK%s  |  y %.1f",walk_elevated?" / ELEVATED":"",eye.y),SIDE+12,BAR+12,18,RAYWHITE);}
 }
-static void modal(int w,int h){if(!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles)return;DrawRectangle(0,0,w,h,(Color){0,0,0,170});Rectangle r={SIDE+20,BAR+20,(float)w-SIDE-40,(float)h-BAR-60};DrawRectangleRec(r,panel);if(button((Rectangle){r.x+r.width-90,r.y+10,78,30},"Close",0)||IsKeyPressed(KEY_ESCAPE)){close_preview();confirm_open=0;manage=manage_confirm=show_profiles=0;return;}
+static void modal(int w,int h){if(dup_open){duplicate_panel(w,h);return;}if(!preview&&!confirm_open&&!manage&&!manage_confirm&&!show_profiles)return;DrawRectangle(0,0,w,h,(Color){0,0,0,170});Rectangle r={SIDE+20,BAR+20,(float)w-SIDE-40,(float)h-BAR-60};DrawRectangleRec(r,panel);if(button((Rectangle){r.x+r.width-90,r.y+10,78,30},"Close",0)||IsKeyPressed(KEY_ESCAPE)){close_preview();confirm_open=0;manage=manage_confirm=show_profiles=0;return;}
 if(show_profiles){DrawText("Saved LAN locations",r.x+15,r.y+15,22,accent);DrawText("Only host, user and directory are stored. No credentials.",r.x+15,r.y+55,16,muted);if(!profile_count)DrawText("No saved locations yet.",r.x+15,r.y+95,16,muted);for(int k=0;k<profile_count;k++){Rectangle q={r.x+15,r.y+88+32*k,r.width-30,29};DrawRectangleRec(q,bg);label_fit(profiles[k],q.x+8,q.y+6,q.width-16,15,RAYWHITE);if(!ui_locked&&CheckCollisionPointRec(GetMousePosition(),q)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&!job){start(profiles[k],0,1);show_profiles=manage=0;break;}}return;}
 if(manage_confirm){const char *name=op_choice==OP_COPY?"Copy file":op_choice==OP_RENAME?"Rename / move":op_choice==OP_DELETE?"Permanently delete":op_choice==OP_CREATE?"Create empty file":"Create directory";DrawText(name,r.x+15,r.y+15,21,op_choice==OP_DELETE?(Color){255,129,129,255}:accent);
 char *edit=(op_choice==OP_MKDIR||op_choice==OP_CREATE)?op_src:op_dst;int has_input=op_choice!=OP_DELETE;
@@ -418,13 +619,23 @@ if(confirm_open){DrawText("Open this file in the system's default application?",
 if(image_tex.id){DrawText(TextFormat("Image preview  |  %d × %d",image_tex.width,image_tex.height),r.x+12,r.y+15,18,RAYWHITE);image_zoom=Clamp(image_zoom*expf(GetMouseWheelMove()*.15f),.25f,6);float k=fminf((r.width-28)/image_tex.width,(r.height-75)/image_tex.height)*image_zoom;float dw=image_tex.width*k,dh=image_tex.height*k;BeginScissorMode((int)r.x+12,(int)r.y+52,(int)r.width-24,(int)r.height-64);DrawTexturePro(image_tex,(Rectangle){0,0,(float)image_tex.width,(float)image_tex.height},(Rectangle){r.x+(r.width-dw)/2,r.y+52+(r.height-64-dh)/2,dw,dh},(Vector2){0,0},0,WHITE);EndScissorMode();return;}
 DrawText("Read-only preview",r.x+12,r.y+15,18,RAYWHITE);preview_scroll=(int)fmaxf(0,preview_scroll-GetMouseWheelMove()*3);int y=(int)r.y+54,skip=preview_scroll;const char*p=text;while(*p&&y<r.y+r.height-24){const char*e=strchr(p,'\n');size_t n=e?(size_t)(e-p):strlen(p);if(skip)skip--;else{char line[1024];if(n>=sizeof line)n=sizeof line-1;memcpy(line,p,n);line[n]=0;label_fit(line,(int)r.x+12,y,(int)r.width-24,15,RAYWHITE);y+=20;}if(!e)break;p=e+1;}}
 static int video_smoke(const char*p){if(!init_core())return 1;InitWindow(480,320,"FSV video smoke");if(!IsWindowReady()){close_core();return 2;}SetTargetFPS(60);Job*j=media_start(p);char e[256]="";int n=0;unsigned char*d=j?media_take(j,&n,e,sizeof e):NULL;int ok=d&&media_open(d,n,p,e,sizeof e);if(ok){for(int i=0;i<360&&!WindowShouldClose();i++){media_tick();BeginDrawing();ClearBackground(BLACK);Texture2D t=media_texture();if(t.id)DrawTexturePro(t,(Rectangle){0,0,t.width,t.height},(Rectangle){0,0,480,320},(Vector2){0,0},0,WHITE);EndDrawing();if(media_frame_ready()){ok=1;break;}ok=0;}}if(!ok)fprintf(stderr,"Video smoke failed: %s\n",e);media_shutdown();CloseWindow();close_core();return ok?0:3;}
-int main(int argc,char**argv){if(argc==3&&!strcmp(argv[1],"--video-smoke"))return video_smoke(argv[2]);if(argc>1&&!strcmp(argv[1],"--version")){puts("0.7.3");return 0;}const char *initial=home_path();int smoke=0,requested_theme=-1;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--smoke-test"))smoke=1;else if(!strcmp(argv[i],"--theme")&&i+1<argc){const char *key=argv[++i];for(int j=0;j<4;j++)if(!strcmp(key,theme_keys[j]))requested_theme=j;if(requested_theme<0){fprintf(stderr,"Unknown theme: %s (classic, grid, city, cyberpunk)\n",key);return 2;}}else if(!strcmp(argv[i],"--limit")&&i+1<argc){int n=atoi(argv[++i]);if(n>0&&n<=SCAN_CAP)scan_limit=n;}else initial=argv[i];}if(!init_core())return 1;SetConfigFlags(FLAG_WINDOW_RESIZABLE);/* GLFW uses the initial title for the X11 WM_CLASS. Keep it stable across releases. */
+static int duplicate_cli(int argc,char**argv){
+ if(argc<3){fprintf(stderr,"Usage: fsv-ng --duplicates ROOT [--no-cache] [--csv PATH | --json PATH]\n");return 2;}
+ const char*path=NULL;int json=0,cache=1;
+ for(int i=3;i<argc;i++){if(!strcmp(argv[i],"--no-cache"))cache=0;else if((!strcmp(argv[i],"--csv")||!strcmp(argv[i],"--json"))&&i+1<argc){json=!strcmp(argv[i],"--json");path=argv[++i];}else return 2;}
+ if(!init_core())return 1;DupJob*j=dup_start(argv[2],cache);DupResult*r=j?dup_take(j):NULL;if(!r){close_core();return 1;}
+ int rc=r->partial?3:0;fprintf(stderr,"%d files; %d file groups; %d directory groups; %llu redundant logical bytes; %d cached%s\n",r->files,r->file_groups,r->dir_groups,(unsigned long long)r->savings,r->cache_hits,r->partial?" (partial)":"");
+ if(*r->error)fprintf(stderr,"%s\n",r->error);
+ if(path){char err[256];if(!dup_export(r,path,json,err,sizeof err)){fprintf(stderr,"%s\n",err);rc=2;}}else for(int g=0;g<r->group_count;g++){DupGroup*q=r->groups+g;printf("%s group %d: %d copies, %llu bytes, %llu logical savings\n",q->kind==F_DIR?"directory":"file",g+1,q->count,(unsigned long long)q->size,(unsigned long long)q->savings);for(int i=0;i<q->count;i++)printf("  %s\n",r->scan->nodes[r->members[q->first+i]].path);}
+ dup_free(r);close_core();return rc;
+}
+int main(int argc,char**argv){if(argc>1&&!strcmp(argv[1],"--duplicates"))return duplicate_cli(argc,argv);if(argc==3&&!strcmp(argv[1],"--video-smoke"))return video_smoke(argv[2]);if(argc>1&&!strcmp(argv[1],"--version")){puts("0.7.3");return 0;}const char *initial=home_path();int smoke=0,requested_theme=-1;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--smoke-test"))smoke=1;else if(!strcmp(argv[i],"--theme")&&i+1<argc){const char *key=argv[++i];for(int j=0;j<4;j++)if(!strcmp(key,theme_keys[j]))requested_theme=j;if(requested_theme<0){fprintf(stderr,"Unknown theme: %s (classic, grid, city, cyberpunk)\n",key);return 2;}}else if(!strcmp(argv[i],"--limit")&&i+1<argc){int n=atoi(argv[++i]);if(n>0&&n<=SCAN_CAP)scan_limit=n;}else initial=argv[i];}if(!init_core())return 1;SetConfigFlags(FLAG_WINDOW_RESIZABLE);/* GLFW uses the initial title for the X11 WM_CLASS. Keep it stable across releases. */
 InitWindow(1250,800,"fsv-ng");if(!IsWindowReady()){close_core();return 2;}SetWindowTitle("FSV-NG 0.7.3 - native preview");SetWindowMinSize(1000,650);font_init();scene_fonts_init();renderer_init();set_theme(smoke?0:requested_theme>=0?requested_theme:theme_load(),0);profile_count=profiles_load(profiles);SetExitKey(KEY_NULL);SetTargetFPS(60);camera.up=(Vector3){0,1,0};camera.fovy=65;camera.projection=CAMERA_PERSPECTIVE;bounds();fit();snprintf(location,sizeof location,"%s",initial);start(location,0,0);
-int frames=0,exit_code=0,smoke_stage=0;while(!WindowShouldClose()){poll_scan();media_tick();animation_tick();if(op_job&&job_ready(op_job)){int ok=fileop_take(op_job,notice,sizeof notice);op_job=NULL;log_event(notice);if(ok&&*current)watch_due=GetTime()+.1;}if(watch_changed()&&live)watch_due=GetTime()+.7;if(preview_job&&job_ready(preview_job)){if(media_pending){int len=0;unsigned char *data=media_take(preview_job,&len,text,sizeof text);if(data){if(preview)media_open(data,len,media_path,text,sizeof text);else free(data);}media_pending=0;}else if(image_pending){int len=0;unsigned char *data=image_take(preview_job,&len,text,sizeof text);if(data&&preview){image_tex=decode_preview(data,len);if(!image_tex.id)snprintf(text,sizeof text,"Unsupported image or dimensions exceed preview limit.");}free(data);}else preview_take(preview_job,text,sizeof text);preview_job=NULL;image_pending=0;}if(recent&&GetTime()>recent_until){free(recent);recent=NULL;rebuild(0);}if(!job&&!op_job&&scene&&((live&&GetTime()>next_scan)||(watch_due>0&&GetTime()>=watch_due))){watch_due=0;start(current,1,0);}int w=GetScreenWidth(),h=GetScreenHeight();vw=w-SIDE;vh=h-BAR-26;int q=smoke&&smoke_stage<20?0:quality_level();float scale=q==0?1.f:q==1?.75f:.50f;int neww=(int)fmaxf(1,vw*scale),newh=(int)fmaxf(1,vh*scale);renderer_performance(q);if(!viewport.id||rw!=neww||rh!=newh){viewport_dirty=1;if(viewport.id)UnloadRenderTexture(viewport);rw=neww;rh=newh;viewport=LoadRenderTexture(rw,rh);if(!viewport.id){exit_code=5;break;}SetTextureFilter(viewport.texture,TEXTURE_FILTER_BILINEAR);}minimap=(Rectangle){w-185,BAR+9,175,175};controls(w,h);
-BeginDrawing();ClearBackground(bg);unsigned rev=renderer_revision();int redrawn=0;if(viewport_dirty||rev!=old_revision||old_selection!=selected||old_grid!=show_grid||Vector3DistanceSqr(camera.position,old_camera.position)>.00000001f||Vector3DistanceSqr(camera.target,old_camera.target)>.00000001f||camera.fovy!=old_camera.fovy){redrawn=1;rendered_frames++;viewport_dirty=0;old_revision=rev;old_selection=selected;old_grid=show_grid;old_camera=camera;renderer_prepare(camera);BeginTextureMode(viewport);ClearBackground(bg);renderer_draw(camera);BeginMode3D(camera);if(show_grid&&count&&theme_id==0){float step=fmaxf(1,scene_span/32),cx=(xmin+xmax)/2,cz=(zmin+zmax)/2,r=scene_span*.66f;for(int k=-16;k<=16;k++){float t=k*step;DrawLine3D((Vector3){cx-r,.003f,cz+t},(Vector3){cx+r,.003f,cz+t},(Color){66,81,97,255});DrawLine3D((Vector3){cx+t,.003f,cz-r},(Vector3){cx+t,.003f,cz+r},(Color){66,81,97,255});}}if(scene&&!anim_count){for(int i=0;i<count;i++)draw_selection(&blocks[i]);if(tree==LAYOUT_TREE||tree==LAYOUT_TOPOLOGY){for(int i=0;i<count;i++){int j=parent_block[i];if(j<0||(tree==LAYOUT_TREE&&scene->nodes[blocks[i].node].kind!=F_DIR))continue;if(tree==LAYOUT_TOPOLOGY){Color link=theme_id==3?ColorLerp(accent,base_color(blocks[i].node),.40f):accent;DrawLine3D((Vector3){blocks[j].x,.12f,blocks[j].z},(Vector3){blocks[i].x,.12f,blocks[i].z},link);}else DrawLine3D((Vector3){blocks[i].x,.09f,blocks[i].z},(Vector3){blocks[j].x,.09f,blocks[j].z},accent);}}}EndMode3D();EndTextureMode();}renderer_present(viewport.texture,(Rectangle){0,0,(float)rw,-(float)rh},(Rectangle){SIDE,BAR,vw,vh},redrawn);
-int modal_before=preview||confirm_open||manage||manage_confirm||show_profiles;ui_locked=modal_before;ui(w,h);ui_locked=(!modal_before&&(preview||confirm_open||manage||manage_confirm||show_profiles));modal(w,h);ui_locked=0;EndDrawing();
+int frames=0,exit_code=0,smoke_stage=0;while(!WindowShouldClose()){poll_scan();dup_poll();media_tick();animation_tick();if(op_job&&job_ready(op_job)){int ok=fileop_take(op_job,notice,sizeof notice);op_job=NULL;log_event(notice);if(ok&&*current){watch_due=GetTime()+.1;if(duplicates)dup_stale=1;}}if(watch_changed()&&live)watch_due=GetTime()+.7;if(preview_job&&job_ready(preview_job)){if(media_pending){int len=0;unsigned char *data=media_take(preview_job,&len,text,sizeof text);if(data){if(preview)media_open(data,len,media_path,text,sizeof text);else free(data);}media_pending=0;}else if(image_pending){int len=0;unsigned char *data=image_take(preview_job,&len,text,sizeof text);if(data&&preview){image_tex=decode_preview(data,len);if(!image_tex.id)snprintf(text,sizeof text,"Unsupported image or dimensions exceed preview limit.");}free(data);}else preview_take(preview_job,text,sizeof text);preview_job=NULL;image_pending=0;}if(recent&&GetTime()>recent_until){free(recent);recent=NULL;rebuild(0);}if(!job&&!op_job&&scene&&((live&&GetTime()>next_scan)||(watch_due>0&&GetTime()>=watch_due))){watch_due=0;start(current,1,0);}int w=GetScreenWidth(),h=GetScreenHeight();vw=w-SIDE;vh=h-BAR-26;int q=smoke&&smoke_stage<20?0:quality_level();float scale=q==0?1.f:q==1?.75f:.50f;int neww=(int)fmaxf(1,vw*scale),newh=(int)fmaxf(1,vh*scale);renderer_performance(q);if(!viewport.id||rw!=neww||rh!=newh){viewport_dirty=1;if(viewport.id)UnloadRenderTexture(viewport);rw=neww;rh=newh;viewport=LoadRenderTexture(rw,rh);if(!viewport.id){exit_code=5;break;}SetTextureFilter(viewport.texture,TEXTURE_FILTER_BILINEAR);}minimap=(Rectangle){w-185,BAR+9,175,175};controls(w,h);
+BeginDrawing();ClearBackground(bg);unsigned rev=renderer_revision();int redrawn=0;if(viewport_dirty||rev!=old_revision||old_selection!=selected||old_grid!=show_grid||Vector3DistanceSqr(camera.position,old_camera.position)>.00000001f||Vector3DistanceSqr(camera.target,old_camera.target)>.00000001f||camera.fovy!=old_camera.fovy){redrawn=1;rendered_frames++;viewport_dirty=0;old_revision=rev;old_selection=selected;old_grid=show_grid;old_camera=camera;renderer_prepare(camera);BeginTextureMode(viewport);ClearBackground(bg);renderer_draw(camera);BeginMode3D(camera);if(show_grid&&count&&theme_id==0){float step=fmaxf(1,scene_span/32),cx=(xmin+xmax)/2,cz=(zmin+zmax)/2,r=scene_span*.66f;for(int k=-16;k<=16;k++){float t=k*step;DrawLine3D((Vector3){cx-r,.003f,cz+t},(Vector3){cx+r,.003f,cz+t},(Color){66,81,97,255});DrawLine3D((Vector3){cx+t,.003f,cz-r},(Vector3){cx+t,.003f,cz+r},(Color){66,81,97,255});}}if(scene&&!anim_count){for(int i=0;i<count;i++)draw_selection(&blocks[i]);dup_draw_links();if(tree==LAYOUT_TREE||tree==LAYOUT_TOPOLOGY){for(int i=0;i<count;i++){int j=parent_block[i];if(j<0||(tree==LAYOUT_TREE&&scene->nodes[blocks[i].node].kind!=F_DIR))continue;if(tree==LAYOUT_TOPOLOGY){Color link=theme_id==3?ColorLerp(accent,base_color(blocks[i].node),.40f):accent;DrawLine3D((Vector3){blocks[j].x,.12f,blocks[j].z},(Vector3){blocks[i].x,.12f,blocks[i].z},link);}else DrawLine3D((Vector3){blocks[i].x,.09f,blocks[i].z},(Vector3){blocks[j].x,.09f,blocks[j].z},accent);}}}EndMode3D();EndTextureMode();}renderer_present(viewport.texture,(Rectangle){0,0,(float)rw,-(float)rh},(Rectangle){SIDE,BAR,vw,vh},redrawn);
+int modal_before=preview||confirm_open||manage||manage_confirm||show_profiles||dup_open;ui_locked=modal_before;ui(w,h);ui_locked=(!modal_before&&(preview||confirm_open||manage||manage_confirm||show_profiles||dup_open));modal(w,h);ui_locked=0;EndDrawing();
 /* Adjust only while rendering changing scenes. Do not interpret the idle FPS cap as GPU pressure. */
 if(!smoke&&quality_mode==0&&redrawn){float t=GetFrameTime();if(t>.025f){slow_frames++;fast_frames=0;}else if(t<.0185f){fast_frames++;slow_frames=0;}else{slow_frames=fast_frames=0;}if(slow_frames>=8&&auto_level<2){auto_level++;slow_frames=fast_frames=0;}else if(fast_frames>=180&&auto_level>0){auto_level--;slow_frames=fast_frames=0;}}SetTargetFPS(smoke||redrawn||captured||media_active()?60:30);
 if(smoke&&++frames>30&&!job){if(!scene||!count||!renderer_has_shader()||!renderer_has_shadow()||!own_font){exit_code=3;break;}if((theme_id&&!renderer_has_glow())||(show_signs&&!renderer_data_ready())){exit_code=6;break;}if(smoke_stage==0&&redrawn){if(frames<600)continue;fprintf(stderr,"Idle cache was not reused\n");exit_code=7;break;}if(smoke_stage>=24)TakeScreenshot(TextFormat("fsv-native-%s-%s.png",theme_keys[theme_id],tree==LAYOUT_RADIAL?"radial":"topology"));else if(smoke_stage<8)TakeScreenshot(TextFormat("fsv-native-%s-%s.png",theme_keys[theme_id],tree?"treev":"mapv"));else if(smoke_stage<16)TakeScreenshot(TextFormat("fsv-native-%s-face-%d.png",theme_keys[theme_id],(smoke_stage-8)%4));else if(smoke_stage<20)TakeScreenshot(TextFormat("fsv-native-%s-no-signs.png",theme_keys[theme_id]));else TakeScreenshot(TextFormat("fsv-native-%s-quality-%d.png",theme_keys[theme_id],q));if(++smoke_stage>=32)break;if(smoke_stage>=24){tree=LAYOUT_RADIAL+(smoke_stage-24)%2;show_signs=1;renderer_signs(1);quality_mode=1;set_theme((smoke_stage-24)/2,0);rebuild(1);}else if(smoke_stage>=20){tree=0;show_signs=1;renderer_signs(1);quality_mode=2+(smoke_stage-20)%2;set_theme(2+(smoke_stage-20)/2,0);rebuild(1);}else if(smoke_stage>=16){tree=0;set_theme(smoke_stage-16,0);rebuild(1);show_signs=0;renderer_signs(0);}else if(smoke_stage<8){tree=smoke_stage%2;set_theme(smoke_stage/2,0);rebuild(1);}else{tree=0;set_theme(2+(smoke_stage-8)/4,0);rebuild(1);yaw=yaw_goal=.20f+(smoke_stage-8)%4*PI_F/2;pitch=pitch_goal=.45f;dist=dist_goal=scene_span*.85f;}frames=0;}if(smoke&&frames>600){exit_code=4;break;}}
 if(smoke)fprintf(stdout,"Graphical smoke: %u scene redraws, %d stages\n",rendered_frames,smoke_stage);
-if(captured)EnableCursor();close_preview();media_shutdown();watch_close();if(viewport.id)UnloadRenderTexture(viewport);if(map_cache.id)UnloadRenderTexture(map_cache);renderer_close();if(own_cyber)UnloadFont(cyber_font);if(own_mono)UnloadFont(mono_font);if(own_font)UnloadFont(ui_font);CloseWindow();if(job)scan_free(job_take(job));if(preview_job){if(media_pending){int n;free(media_take(preview_job,&n,text,sizeof text));}else if(image_pending){int n;free(image_take(preview_job,&n,text,sizeof text));}else preview_take(preview_job,text,sizeof text);}if(op_job)fileop_take(op_job,notice,sizeof notice);free(rows_list);free(recent);scan_free(scene);close_core();return exit_code;}
+if(duplicate_job){dup_cancel(duplicate_job);if(dup_action)dup_action_take(duplicate_job,dup_status,sizeof dup_status);else dup_free(dup_take(duplicate_job));}free(dup_order);dup_free(duplicates);if(captured)EnableCursor();close_preview();media_shutdown();watch_close();if(viewport.id)UnloadRenderTexture(viewport);if(map_cache.id)UnloadRenderTexture(map_cache);renderer_close();if(own_cyber)UnloadFont(cyber_font);if(own_mono)UnloadFont(mono_font);if(own_font)UnloadFont(ui_font);CloseWindow();if(job)scan_free(job_take(job));if(preview_job){if(media_pending){int n;free(media_take(preview_job,&n,text,sizeof text));}else if(image_pending){int n;free(image_take(preview_job,&n,text,sizeof text));}else preview_take(preview_job,text,sizeof text);}if(op_job)fileop_take(op_job,notice,sizeof notice);free(rows_list);free(recent);scan_free(scene);close_core();return exit_code;}
