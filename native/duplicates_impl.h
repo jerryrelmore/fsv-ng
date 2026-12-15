@@ -137,7 +137,7 @@ static DCache*dcache_load(int*n){
  }fclose(f);return c;
 }
 static void dcache_save(DupJob*j,DupResult*r,DMeta*m){
- if(!j->cache||r->partial||dstop(j))return;
+ if(!j->cache||dstop(j))return;
  uint64_t count=0;for(int i=0;i<r->scan->count;i++)if(m[i].hashed&&m[i].valid&&m[i].stamp.links)count++;
  if(count>4000000)return;
  char path[PATH_CAP],tmp[PATH_CAP];if(!dcache_path(path,sizeof path))return;
@@ -225,6 +225,19 @@ static int ddir_classes(DupJob*j,DupResult*r,DMeta*m){
  }
  free(c);free(first);free(len);free(bucket);free(dir);return !dstop(j);
 }
+/* A repeated inode may be visible through a bind mount even when nlink is 1.
+ * Protect every observed alias and exclude its identity from reclaim totals. */
+typedef struct {uint64_t dev,ino;int node;} DIdentity;
+static int didentity_cmp(const void*a,const void*b){const DIdentity*x=a,*y=b;
+ if(x->dev!=y->dev)return x->dev<y->dev?-1:1;if(x->ino!=y->ino)return x->ino<y->ino?-1:1;return x->node-y->node;
+}
+static int dprotect_aliases(DupResult*r,DMeta*m){
+ int n=r->scan->count,k=0;DIdentity*ids=malloc((size_t)n*sizeof *ids);if(!ids)return 0;
+ for(int i=0;i<n;i++)if(m[i].valid&&m[i].stamp.links)ids[k++]=(DIdentity){m[i].stamp.dev,m[i].stamp.ino,i};
+ qsort(ids,(size_t)k,sizeof *ids,didentity_cmp);
+ for(int i=0;i<k;){int e=i+1;while(e<k&&ids[e].dev==ids[i].dev&&ids[e].ino==ids[i].ino)e++;if(e-i>1)for(int t=i;t<e;t++)r->entries[ids[t].node].flags|=DUP_HARDLINK;i=e;}
+ free(ids);return 1;
+}
 typedef struct {int node,klass;const char*path;} DClass;
 static int dclass_cmp(const void*a,const void*b){const DClass*x=a,*y=b;if(x->klass!=y->klass)return x->klass<y->klass?-1:1;return strcmp(x->path,y->path);}
 typedef struct {int node;const char*path;} DPath;
@@ -236,6 +249,7 @@ static int dpath_order(const char*a,const char*b){
 }
 static int dpath_cmp(const void*a,const void*b){return dpath_order(((const DPath*)a)->path,((const DPath*)b)->path);}
 static int dgroups(DupResult*r,DMeta*m){
+ if(!dprotect_aliases(r,m))return 0;
  int n=r->scan->count;Node*v=r->scan->nodes;DClass*cl=malloc((size_t)n*sizeof *cl);DPath*paths=malloc((size_t)n*sizeof *paths);
  r->groups=calloc((size_t)(n/2+1),sizeof *r->groups);r->members=malloc((size_t)n*sizeof *r->members);r->path_index=malloc((size_t)n*sizeof *r->path_index);
  if(!cl||!paths||!r->groups||!r->members||!r->path_index){free(cl);free(paths);return 0;}
@@ -250,11 +264,11 @@ static int dgroups(DupResult*r,DMeta*m){
     r->file_groups++;
     /* Prefer a local hard-linked entry as a keeper, otherwise first local
        regular file. Remote identities are not available through SFTP. */
-    for(int t=i;t<end;t++){int id=cl[t].node;if(m[id].stamp.links>1){keeper=id;break;}if(keeper<0&&m[id].stamp.links)keeper=id;}
+    for(int t=i;t<end;t++){int id=cl[t].node;if(m[id].stamp.links&&(r->entries[id].flags&DUP_HARDLINK)){keeper=id;break;}if(keeper<0&&m[id].stamp.links)keeper=id;}
    }
    if(keeper<0)keeper=first;r->entries[keeper].flags|=DUP_KEEPER;
    for(int t=i;t<end;t++){int id=cl[t].node;r->members[r->member_count++]=id;r->entries[id].group=g;if(dremote(v[id].path))r->entries[id].flags|=DUP_REMOTE;
-    if(q->kind==FILE_NODE&&id!=keeper&&m[id].stamp.links==1&&!didentical(&m[id].stamp,&m[keeper].stamp)){r->entries[id].flags|=DUP_RECLAIM;r->entries[id].waste=v[id].size;q->savings=dadd(q->savings,v[id].size);}
+    if(q->kind==FILE_NODE&&id!=keeper&&m[id].stamp.links==1&&!(r->entries[id].flags&DUP_HARDLINK)&&!didentical(&m[id].stamp,&m[keeper].stamp)){r->entries[id].flags|=DUP_RECLAIM;r->entries[id].waste=v[id].size;q->savings=dadd(q->savings,v[id].size);}
    }
    r->savings=dadd(r->savings,q->savings);
   }i=end;
@@ -388,7 +402,7 @@ DupJob*dup_action_start(const DupResult*r,int keeper,int victim,int action){
  if(!r||!r->entries||!r->private_data||r->canceled||keeper<0||victim<0||keeper>=r->scan->count||victim>=r->scan->count||keeper==victim)return NULL;
  int g=r->entries[keeper].group;if(g<0||g!=r->entries[victim].group||r->groups[g].kind!=FILE_NODE)return NULL;
  if(action!=DUP_REMOVE&&action!=DUP_SHARE_EXTENTS)return NULL;DMeta*m=r->private_data;
- if(!m[keeper].stamp.links||m[victim].stamp.links!=1||didentical(&m[keeper].stamp,&m[victim].stamp))return NULL;
+ if(!m[keeper].stamp.links||m[victim].stamp.links!=1||(r->entries[victim].flags&DUP_HARDLINK)||didentical(&m[keeper].stamp,&m[victim].stamp))return NULL;
  DupJob*j=calloc(1,sizeof *j);if(!j)return NULL;j->keep=DUP(r->scan->nodes[keeper].path);j->victim=DUP(r->scan->nodes[victim].path);j->keep_stamp=m[keeper].stamp;j->victim_stamp=m[victim].stamp;j->action=action;
  if(!j->keep||!j->victim){djob_free(j);return NULL;}return dlaunch(j);
 }

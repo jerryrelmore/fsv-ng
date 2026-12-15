@@ -408,7 +408,7 @@ static int dup_center_visible(const char*p){
 static void dup_reveal(int id,int center){
  if(!duplicates||id<0||id>=duplicates->scan->count)return;Node*n=duplicates->scan->nodes+id;
  if(center&&dup_center_visible(n->path)){dup_open=0;return;}
- char path[PATH_CAP];if(n->kind==F_DIR)snprintf(path,sizeof path,"%s",n->path);else if(!parent_path(n->path,path,sizeof path))return;
+ char path[PATH_CAP];if(strncmp(n->path,"sftp://",7)){if(!explorer_path(duplicates->scan,id,path,sizeof path))return;}else if(n->kind==F_DIR)snprintf(path,sizeof path,"%s",n->path);else if(!parent_path(n->path,path,sizeof path))return;
  if(center||!strncmp(path,"sftp://",7)){
   if(job){snprintf(dup_status,sizeof dup_status,"Wait for the active filesystem scan to finish.");return;}
   if(center)snprintf(dup_focus_path,sizeof dup_focus_path,"%s",n->path);
